@@ -1,0 +1,21 @@
+name: Add round buttons
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  add:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Add the patch and save it
+        run: |
+          set -euo pipefail
+          P=profile/round-profile-buttons.patch
+          if grep -q "$P" patches.toml; then echo "Already added"; exit 0; fi
+          echo ZGlmZiAtLWdpdCBhL1RNZXNzYWdlc1Byb2ovc3JjL21haW4vamF2YS9vcmcvdGVsZWdyYW0vdWkvQ29tcG9uZW50cy9Qcm9maWxlQWN0aW9uc1ZpZXcuamF2YSBiL1RNZXNzYWdlc1Byb2ovc3JjL21haW4vamF2YS9vcmcvdGVsZWdyYW0vdWkvQ29tcG9uZW50cy9Qcm9maWxlQWN0aW9uc1ZpZXcuamF2YQppbmRleCBhODNhNjY1Li5jMThiM2FlIDEwMDY0NAotLS0gYS9UTWVzc2FnZXNQcm9qL3NyYy9tYWluL2phdmEvb3JnL3RlbGVncmFtL3VpL0NvbXBvbmVudHMvUHJvZmlsZUFjdGlvbnNWaWV3LmphdmEKKysrIGIvVE1lc3NhZ2VzUHJvai9zcmMvbWFpbi9qYXZhL29yZy90ZWxlZ3JhbS91aS9Db21wb25lbnRzL1Byb2ZpbGVBY3Rpb25zVmlldy5qYXZhCkBAIC0yNTksNiArMjU5LDcgQEAgcHVibGljIGNsYXNzIFByb2ZpbGVBY3Rpb25zVmlldyBleHRlbmRzIFZpZXcgewogICAgICAgICBvdXQuc2V0KGFjdGlvblJlY3QpOwogICAgICAgICBpZiAoaW51X21hdGVyaWFsTGF5b3V0KSB7CiAgICAgICAgICAgICBvdXQuYm90dG9tID0gTWF0aC5taW4ob3V0LmJvdHRvbSwgb3V0LnRvcCArIGdldFJvdW5kUmFkaXVzKCkgKiAyZik7CisgICAgICAgICAgICBvdXQuaW5zZXQoTWF0aC5tYXgoMGYsIChvdXQud2lkdGgoKSAtIG91dC5oZWlnaHQoKSkgLyAyZiksIDBmKTsKICAgICAgICAgfQogICAgIH0KIAo= | base64 -d > patches/$P
+          printf '\n[patches."%s"]\nauthor = "%s <%s@users.noreply.github.com>"\ndate = "%s"\nmessage = "Draw the profile action buttons as circles."\n' "$P" "$GITHUB_ACTOR" "$GITHUB_ACTOR" "$(date -Iseconds)" >> patches.toml
+          git config user.name "$GITHUB_ACTOR"
+          git config user.email "$GITHUB_ACTOR@users.noreply.github.com"
+          git add patches/$P patches.toml
+          git commit -m "[profile] round action buttons"
+          git push
