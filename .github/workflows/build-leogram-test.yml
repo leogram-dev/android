@@ -27,6 +27,32 @@ jobs:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       with:
         fetch-depth: 0
+    - name: Add the iOS profile style setting
+      run: |
+        cat > "$RUNNER_TEMP/edit.py" <<'PY'
+        import sys
+        def edit(path, old, new, count=1):
+            s = open(path, encoding='utf-8').read()
+            found = s.count(old)
+            if found != count:
+                sys.exit(f'::error::{path}: expected {count} of {old!r}, found {found}')
+            open(path, 'w', encoding='utf-8').write(s.replace(old, new))
+        PY
+        cat > "$RUNNER_TEMP/settings.py" <<'PY'
+        exec(open(__import__('os').environ['RUNNER_TEMP'] + '/edit.py').read())
+        a = '    @JvmField val MATERIAL_PROFILE_ACTIONS = flag("material_profile_actions")\n'
+        edit('src/fork/InuConfig.kt', a, a + '    @JvmField val IOS_PROFILE_STYLE = flag("ios_profile_style")\n')
+        a = '    fun useMaterialProfileActions(): Boolean = InuConfig.MATERIAL_PROFILE_ACTIONS.value\n'
+        edit('src/fork/helpers/profile/ProfileHelper.kt', a,
+             a + '\n    @JvmStatic\n    fun useIosProfileStyle(): Boolean = InuConfig.IOS_PROFILE_STYLE.value\n')
+        a = '                boolGroup(\n                    "non-island-ui",'
+        edit('src/fork/ui/settings/schemas/AppearanceSchemas.kt', a,
+             '                toggle(InuConfig.IOS_PROFILE_STYLE, R.string.InuIosProfileStyle, R.string.InuIosProfileStyleInfo)\n' + a)
+        edit('src/res/values/strings_inu.xml', '</resources>',
+             '    <string name="InuIosProfileStyle">iOS profile style</string>\n'
+             '    <string name="InuIosProfileStyleInfo">Round glass buttons on profiles</string>\n</resources>')
+        PY
+        python3 "$RUNNER_TEMP/settings.py"
     - name: Configure git identity
       run: |
         git config --global user.email ci@entinygram
@@ -94,6 +120,28 @@ jobs:
         cd worktree
         echo ZGlmZiAtLWdpdCBhL1RNZXNzYWdlc1Byb2ovc3JjL21haW4vamF2YS9vcmcvdGVsZWdyYW0vdWkvQ29tcG9uZW50cy9Qcm9maWxlQWN0aW9uc1ZpZXcuamF2YSBiL1RNZXNzYWdlc1Byb2ovc3JjL21haW4vamF2YS9vcmcvdGVsZWdyYW0vdWkvQ29tcG9uZW50cy9Qcm9maWxlQWN0aW9uc1ZpZXcuamF2YQppbmRleCBjMThiM2FlLi5mYTVkOTA4IDEwMDY0NAotLS0gYS9UTWVzc2FnZXNQcm9qL3NyYy9tYWluL2phdmEvb3JnL3RlbGVncmFtL3VpL0NvbXBvbmVudHMvUHJvZmlsZUFjdGlvbnNWaWV3LmphdmEKKysrIGIvVE1lc3NhZ2VzUHJvai9zcmMvbWFpbi9qYXZhL29yZy90ZWxlZ3JhbS91aS9Db21wb25lbnRzL1Byb2ZpbGVBY3Rpb25zVmlldy5qYXZhCkBAIC0zMzEsNiArMzMxLDcgQEAgcHVibGljIGNsYXNzIFByb2ZpbGVBY3Rpb25zVmlldyBleHRlbmRzIFZpZXcgewogICAgICAgICAgICAgKTsKICAgICAgICAgICAgIGlmIChnbGFzc0ZhY3RvcnkgIT0gbnVsbCkgewogICAgICAgICAgICAgICAgIGRyYXdHbGFzcyhjYW52YXMsIEFuZHJvaWRVdGlsaXRpZXMucmVjdFRtcCwgciwgYWN0aW9uLmdldEFscGhhKCkgKiBhbHBoYUZyYWN0aW9uMSk7CisgICAgICAgICAgICAgICAgbGVvX2RyYXdSaW0oY2FudmFzLCBBbmRyb2lkVXRpbGl0aWVzLnJlY3RUbXAsIHIsIGFjdGlvbi5nZXRBbHBoYSgpICogYWxwaGFGcmFjdGlvbjEpOwogICAgICAgICAgICAgICAgIGNvbnRpbnVlOwogICAgICAgICAgICAgfQogICAgICAgICAgICAgaW50IHdhc0FscGhhID0gcGFpbnQuZ2V0QWxwaGEoKTsKQEAgLTM0OCw2ICszNDksNyBAQCBwdWJsaWMgY2xhc3MgUHJvZmlsZUFjdGlvbnNWaWV3IGV4dGVuZHMgVmlldyB7CiAgICAgICAgICAgICAgICAgc2hhZGVyUGFpbnQuc2V0QWxwaGEod2FzQWxwaGEyKTsKICAgICAgICAgICAgIH0KICAgICAgICAgICAgIHBhaW50LnNldEFscGhhKHdhc0FscGhhKTsKKyAgICAgICAgICAgIGxlb19kcmF3UmltKGNhbnZhcywgQW5kcm9pZFV0aWxpdGllcy5yZWN0VG1wLCByLCBhY3Rpb24uZ2V0QWxwaGEoKSAqIGFscGhhRnJhY3Rpb24xKTsKICAgICAgICAgfQogICAgICAgICBoaWRlVW51c2VkR2xhc3MoKTsKIApAQCAtMzU5LDYgKzM2MSwzOSBAQCBwdWJsaWMgY2xhc3MgUHJvZmlsZUFjdGlvbnNWaWV3IGV4dGVuZHMgVmlldyB7CiAgICAgICAgIH0KICAgICB9CiAKKyAgICBwcml2YXRlIGZpbmFsIFBhaW50IGxlb19maWxsID0gbmV3IFBhaW50KFBhaW50LkFOVElfQUxJQVNfRkxBRyk7CisgICAgcHJpdmF0ZSBmaW5hbCBQYWludCBsZW9fcmltID0gbmV3IFBhaW50KFBhaW50LkFOVElfQUxJQVNfRkxBRyk7CisgICAgcHJpdmF0ZSBmaW5hbCBNYXRyaXggbGVvX21hdHJpeCA9IG5ldyBNYXRyaXgoKTsKKyAgICBwcml2YXRlIGZpbmFsIFJlY3RGIGxlb19yZWN0ID0gbmV3IFJlY3RGKCk7CisgICAgcHJpdmF0ZSBTaGFkZXIgbGVvX3NoYWRlcjsKKworICAgIC8qKiBBIGxpZ2h0IHRpbnQgYW5kIGEgYnJpZ2h0IGVkZ2UsIHN0cm9uZ2VzdCBhdCB0aGUgdG9wIGxlZnQsIGxpa2UgaU9TIGdsYXNzLiAqLworICAgIHByaXZhdGUgdm9pZCBsZW9fZHJhd1JpbShDYW52YXMgY2FudmFzLCBSZWN0RiByZWN0LCBmbG9hdCByYWRpdXMsIGZsb2F0IGFscGhhKSB7CisgICAgICAgIGlmICghaW51X21hdGVyaWFsTGF5b3V0KSB7CisgICAgICAgICAgICByZXR1cm47CisgICAgICAgIH0KKyAgICAgICAgbGVvX2ZpbGwuc2V0Q29sb3IoQ29sb3IuV0hJVEUpOworICAgICAgICBsZW9fZmlsbC5zZXRBbHBoYSgoaW50KSAoMjggKiBhbHBoYSkpOworICAgICAgICBjYW52YXMuZHJhd1JvdW5kUmVjdChyZWN0LCByYWRpdXMsIHJhZGl1cywgbGVvX2ZpbGwpOworCisgICAgICAgIGlmIChsZW9fc2hhZGVyID09IG51bGwpIHsKKyAgICAgICAgICAgIGxlb19zaGFkZXIgPSBuZXcgYW5kcm9pZC5ncmFwaGljcy5MaW5lYXJHcmFkaWVudCgwLCAwLCAxLCAxLAorICAgICAgICAgICAgICAgICAgICBuZXcgaW50W117MHhDQ0ZGRkZGRiwgMHgxNEZGRkZGRiwgMHgxNEZGRkZGRiwgMHg4MEZGRkZGRn0sCisgICAgICAgICAgICAgICAgICAgIG5ldyBmbG9hdFtdezBmLCAwLjM4ZiwgMC42NmYsIDFmfSwgU2hhZGVyLlRpbGVNb2RlLkNMQU1QKTsKKyAgICAgICAgICAgIGxlb19yaW0uc2V0U3R5bGUoUGFpbnQuU3R5bGUuU1RST0tFKTsKKyAgICAgICAgICAgIGxlb19yaW0uc2V0U2hhZGVyKGxlb19zaGFkZXIpOworICAgICAgICB9CisgICAgICAgIGZpbmFsIGZsb2F0IHN0cm9rZSA9IEFuZHJvaWRVdGlsaXRpZXMuZHBmMigxLjJmKTsKKyAgICAgICAgbGVvX21hdHJpeC5zZXRTY2FsZShyZWN0LndpZHRoKCksIHJlY3QuaGVpZ2h0KCkpOworICAgICAgICBsZW9fbWF0cml4LnBvc3RUcmFuc2xhdGUocmVjdC5sZWZ0LCByZWN0LnRvcCk7CisgICAgICAgIGxlb19zaGFkZXIuc2V0TG9jYWxNYXRyaXgobGVvX21hdHJpeCk7CisgICAgICAgIGxlb19yaW0uc2V0U3Ryb2tlV2lkdGgoc3Ryb2tlKTsKKyAgICAgICAgbGVvX3JpbS5zZXRBbHBoYSgoaW50KSAoMHhGRiAqIGFscGhhKSk7CisgICAgICAgIGxlb19yZWN0LnNldChyZWN0KTsKKyAgICAgICAgbGVvX3JlY3QuaW5zZXQoc3Ryb2tlIC8gMmYsIHN0cm9rZSAvIDJmKTsKKyAgICAgICAgY2FudmFzLmRyYXdSb3VuZFJlY3QobGVvX3JlY3QsIHJhZGl1cywgcmFkaXVzLCBsZW9fcmltKTsKKyAgICB9CisKICAgICBwdWJsaWMgdm9pZCBzdG9wTG9hZGluZyhpbnQga2V5KSB7CiAgICAgICAgIHN0b3BMb2FkaW5nKGZpbmQoa2V5KSk7CiAgICAgfQo= | base64 -d > "$RUNNER_TEMP/glass.patch"
         git apply "$RUNNER_TEMP/glass.patch"
+        cat > "$RUNNER_TEMP/java.py" <<'PY'
+        exec(open(__import__('os').environ['RUNNER_TEMP'] + '/edit.py').read())
+        base = 'TMessagesProj/src/main/java/org/telegram/ui/'
+        view = base + 'Components/ProfileActionsView.java'
+        page = base + 'ProfileActivity.java'
+        helper = 'desu.inugram.helpers.profile.ProfileHelper.'
+        a = '    private final boolean inu_materialLayout;\n'
+        edit(view, a, a + '    private final boolean inu_iosStyle;\n')
+        a = 'inu_materialLayout = ' + helper + 'useMaterialProfileActions();'
+        edit(view, a, 'inu_iosStyle = ' + helper + 'useIosProfileStyle();\n        inu_materialLayout = inu_iosStyle || ' + helper + 'useMaterialProfileActions();')
+        a = '        return inu_materialLayout ? Math.min(width, dpf2(112)) : width;'
+        edit(view, a, '        if (inu_iosStyle) {\n            return Math.min(width, dpf2(56) + w * 0.07f - betweenPadding);\n        }\n' + a)
+        a = 'out.inset(Math.max(0f, (out.width() - out.height()) / 2f), 0f);'
+        edit(view, a, 'if (inu_iosStyle) ' + a)
+        edit(view, 'return dp(inu_materialLayout ? 26 : 16);', 'return dp(inu_iosStyle ? 28 : inu_materialLayout ? 26 : 16);')
+        a = '        if (!inu_materialLayout) {\n            return;\n        }\n        leo_fill'
+        edit(view, a, a.replace('inu_materialLayout', 'inu_iosStyle'))
+        a = '= ProfileHelper.useMaterialProfileActions();'
+        edit(page, a, '= ProfileHelper.useMaterialProfileActions() || ProfileHelper.useIosProfileStyle();', 2)
+        edit(page, 'inu_materialProfileActions ? 94 : 74', 'inu_materialProfileActions ? (ProfileHelper.useIosProfileStyle() ? 98 : 94) : 74', 2)
+        PY
+        python3 "$RUNNER_TEMP/java.py"
         F=$(grep -rl --include=BuildVars.java 'APP_HASH' TMessagesProj/src/main/java)
         sed -i -E "s/(int APP_ID = )[0-9]+;/\1$API_ID;/; s/(String APP_HASH = )\"[^\"]*\";/\1\"$API_HASH\";/" "$F"
         grep -q "APP_ID = $API_ID;" "$F"
