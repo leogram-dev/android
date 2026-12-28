@@ -188,6 +188,79 @@ jobs:
         edit(page, a, a + '                    if (ProfileHelper.useIosProfileStyle()) {\n                        textDetailCell.leo_useIosStyle();\n                    }\n')
         a = 'drawBackdropCard(canvas, listView, rect, topRadius, bottomRadius, alpha));'
         edit(page, a, 'drawBackdropCard(canvas, listView, rect,\n                ProfileHelper.useIosProfileStyle() ? topRadius * 1.4f : topRadius,\n                ProfileHelper.useIosProfileStyle() ? bottomRadius * 1.4f : bottomRadius,\n                alpha));')
+        about = 'TMessagesProj/src/main/java/org/telegram/ui/Cells/AboutLinkCell.java'
+        # thin lines between the info rows
+        a = '    public void setContentDescriptionValueFirst('
+        edit(cell, a, '''    private static final Paint leo_line = new Paint();
+
+            /** A thin line on top of an info row that follows another one. */
+            public static void leo_drawLine(View row, Canvas canvas) {
+                if (!(row.getParent() instanceof androidx.recyclerview.widget.RecyclerView)) {
+                    return;
+                }
+                androidx.recyclerview.widget.RecyclerView list = (androidx.recyclerview.widget.RecyclerView) row.getParent();
+                int position = list.getChildAdapterPosition(row);
+                if (position <= 0) {
+                    return;
+                }
+                androidx.recyclerview.widget.RecyclerView.ViewHolder above = list.findViewHolderForAdapterPosition(position - 1);
+                if (above == null || !(above.itemView instanceof TextDetailCell || above.itemView instanceof AboutLinkCell)) {
+                    return;
+                }
+                leo_line.setColor((Theme.getColor(Theme.key_windowBackgroundWhiteGrayText2) & 0x00ffffff) | 0x40000000);
+                canvas.drawRect(dp(18), 0, row.getWidth() - dp(18), Math.max(1, dp(0.66f)), leo_line);
+            }
+
+            @Override
+            protected void dispatchDraw(Canvas canvas) {
+                super.dispatchDraw(canvas);
+                if (leo_ios) {
+                    leo_drawLine(this, canvas);
+                }
+            }
+
+        ''' + a)
+        edit(cell, '        if (needDivider) {\n            Paint paint', '        if (needDivider && !leo_ios) {\n            Paint paint')
+        # Bio: label above the text
+        a = '    private TextView valueTextView;\n'
+        edit(about, a, a + '    private boolean leo_ios;\n')
+        a = '    public void setText(String text, boolean parseLinks) {'
+        edit(about, a, '''    public void leo_useIosStyle() {
+                leo_ios = true;
+                FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) valueTextView.getLayoutParams();
+                params.gravity = (LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT) | Gravity.TOP;
+                params.topMargin = dp(9);
+                params.bottomMargin = 0;
+            }
+
+            private int leo_textTop() {
+                return dp(leo_ios && valueTextView.getVisibility() == VISIBLE ? 28 : 8);
+            }
+
+            @Override
+            protected void dispatchDraw(Canvas canvas) {
+                super.dispatchDraw(canvas);
+                if (leo_ios) {
+                    TextDetailCell.leo_drawLine(this, canvas);
+                }
+            }
+
+        ''' + a)
+        a = '            valueTextView.setText(value);\n            valueTextView.setVisibility(VISIBLE);\n'
+        edit(about, a, '            valueTextView.setText(leo_ios ? value.toLowerCase() : value);\n            valueTextView.setVisibility(VISIBLE);\n')
+        edit(about, 'canvas.translate(0, textY = dp(8));', 'canvas.translate(0, textY = leo_textTop());')
+        edit(about, '                    - dp(8)\n', '                    - leo_textTop()\n')
+        a = '''                        protected int processColor(int color) {
+                                    return dontApplyPeerColor(color, false);
+                                }
+                            };
+                            break;
+                        }
+                        case VIEW_TYPE_TEXT: {'''
+        edit(page, a, a.replace('                    };\n', '                    };\n                    if (ProfileHelper.useIosProfileStyle()) {\n                        aboutLinkCell.leo_useIosStyle();\n                    }\n'))
+        # ID row: only "id"
+        a = 'ProfileHelper.getIdSubtitle(userId != 0 ? getMessagesController().getUser(userId) : null, chatId != 0 ? getMessagesController().getChat(chatId) : null), false);'
+        edit(page, a, 'ProfileHelper.useIosProfileStyle() ? "id" : ' + a)
         PY
         python3 "$RUNNER_TEMP/java.py"
         F=$(grep -rl --include=BuildVars.java 'APP_HASH' TMessagesProj/src/main/java)
