@@ -92,6 +92,8 @@ jobs:
         set -euo pipefail
         [ -n "$API_ID" ] && [ -n "$API_HASH" ] || { echo "::error::Telegram secrets missing"; exit 1; }
         cd worktree
+        echo ZGlmZiAtLWdpdCBhL1RNZXNzYWdlc1Byb2ovc3JjL21haW4vamF2YS9vcmcvdGVsZWdyYW0vdWkvQ29tcG9uZW50cy9Qcm9maWxlQWN0aW9uc1ZpZXcuamF2YSBiL1RNZXNzYWdlc1Byb2ovc3JjL21haW4vamF2YS9vcmcvdGVsZWdyYW0vdWkvQ29tcG9uZW50cy9Qcm9maWxlQWN0aW9uc1ZpZXcuamF2YQppbmRleCBjMThiM2FlLi5mYTVkOTA4IDEwMDY0NAotLS0gYS9UTWVzc2FnZXNQcm9qL3NyYy9tYWluL2phdmEvb3JnL3RlbGVncmFtL3VpL0NvbXBvbmVudHMvUHJvZmlsZUFjdGlvbnNWaWV3LmphdmEKKysrIGIvVE1lc3NhZ2VzUHJvai9zcmMvbWFpbi9qYXZhL29yZy90ZWxlZ3JhbS91aS9Db21wb25lbnRzL1Byb2ZpbGVBY3Rpb25zVmlldy5qYXZhCkBAIC0zMzEsNiArMzMxLDcgQEAgcHVibGljIGNsYXNzIFByb2ZpbGVBY3Rpb25zVmlldyBleHRlbmRzIFZpZXcgewogICAgICAgICAgICAgKTsKICAgICAgICAgICAgIGlmIChnbGFzc0ZhY3RvcnkgIT0gbnVsbCkgewogICAgICAgICAgICAgICAgIGRyYXdHbGFzcyhjYW52YXMsIEFuZHJvaWRVdGlsaXRpZXMucmVjdFRtcCwgciwgYWN0aW9uLmdldEFscGhhKCkgKiBhbHBoYUZyYWN0aW9uMSk7CisgICAgICAgICAgICAgICAgbGVvX2RyYXdSaW0oY2FudmFzLCBBbmRyb2lkVXRpbGl0aWVzLnJlY3RUbXAsIHIsIGFjdGlvbi5nZXRBbHBoYSgpICogYWxwaGFGcmFjdGlvbjEpOwogICAgICAgICAgICAgICAgIGNvbnRpbnVlOwogICAgICAgICAgICAgfQogICAgICAgICAgICAgaW50IHdhc0FscGhhID0gcGFpbnQuZ2V0QWxwaGEoKTsKQEAgLTM0OCw2ICszNDksNyBAQCBwdWJsaWMgY2xhc3MgUHJvZmlsZUFjdGlvbnNWaWV3IGV4dGVuZHMgVmlldyB7CiAgICAgICAgICAgICAgICAgc2hhZGVyUGFpbnQuc2V0QWxwaGEod2FzQWxwaGEyKTsKICAgICAgICAgICAgIH0KICAgICAgICAgICAgIHBhaW50LnNldEFscGhhKHdhc0FscGhhKTsKKyAgICAgICAgICAgIGxlb19kcmF3UmltKGNhbnZhcywgQW5kcm9pZFV0aWxpdGllcy5yZWN0VG1wLCByLCBhY3Rpb24uZ2V0QWxwaGEoKSAqIGFscGhhRnJhY3Rpb24xKTsKICAgICAgICAgfQogICAgICAgICBoaWRlVW51c2VkR2xhc3MoKTsKIApAQCAtMzU5LDYgKzM2MSwzOSBAQCBwdWJsaWMgY2xhc3MgUHJvZmlsZUFjdGlvbnNWaWV3IGV4dGVuZHMgVmlldyB7CiAgICAgICAgIH0KICAgICB9CiAKKyAgICBwcml2YXRlIGZpbmFsIFBhaW50IGxlb19maWxsID0gbmV3IFBhaW50KFBhaW50LkFOVElfQUxJQVNfRkxBRyk7CisgICAgcHJpdmF0ZSBmaW5hbCBQYWludCBsZW9fcmltID0gbmV3IFBhaW50KFBhaW50LkFOVElfQUxJQVNfRkxBRyk7CisgICAgcHJpdmF0ZSBmaW5hbCBNYXRyaXggbGVvX21hdHJpeCA9IG5ldyBNYXRyaXgoKTsKKyAgICBwcml2YXRlIGZpbmFsIFJlY3RGIGxlb19yZWN0ID0gbmV3IFJlY3RGKCk7CisgICAgcHJpdmF0ZSBTaGFkZXIgbGVvX3NoYWRlcjsKKworICAgIC8qKiBBIGxpZ2h0IHRpbnQgYW5kIGEgYnJpZ2h0IGVkZ2UsIHN0cm9uZ2VzdCBhdCB0aGUgdG9wIGxlZnQsIGxpa2UgaU9TIGdsYXNzLiAqLworICAgIHByaXZhdGUgdm9pZCBsZW9fZHJhd1JpbShDYW52YXMgY2FudmFzLCBSZWN0RiByZWN0LCBmbG9hdCByYWRpdXMsIGZsb2F0IGFscGhhKSB7CisgICAgICAgIGlmICghaW51X21hdGVyaWFsTGF5b3V0KSB7CisgICAgICAgICAgICByZXR1cm47CisgICAgICAgIH0KKyAgICAgICAgbGVvX2ZpbGwuc2V0Q29sb3IoQ29sb3IuV0hJVEUpOworICAgICAgICBsZW9fZmlsbC5zZXRBbHBoYSgoaW50KSAoMjggKiBhbHBoYSkpOworICAgICAgICBjYW52YXMuZHJhd1JvdW5kUmVjdChyZWN0LCByYWRpdXMsIHJhZGl1cywgbGVvX2ZpbGwpOworCisgICAgICAgIGlmIChsZW9fc2hhZGVyID09IG51bGwpIHsKKyAgICAgICAgICAgIGxlb19zaGFkZXIgPSBuZXcgYW5kcm9pZC5ncmFwaGljcy5MaW5lYXJHcmFkaWVudCgwLCAwLCAxLCAxLAorICAgICAgICAgICAgICAgICAgICBuZXcgaW50W117MHhDQ0ZGRkZGRiwgMHgxNEZGRkZGRiwgMHgxNEZGRkZGRiwgMHg4MEZGRkZGRn0sCisgICAgICAgICAgICAgICAgICAgIG5ldyBmbG9hdFtdezBmLCAwLjM4ZiwgMC42NmYsIDFmfSwgU2hhZGVyLlRpbGVNb2RlLkNMQU1QKTsKKyAgICAgICAgICAgIGxlb19yaW0uc2V0U3R5bGUoUGFpbnQuU3R5bGUuU1RST0tFKTsKKyAgICAgICAgICAgIGxlb19yaW0uc2V0U2hhZGVyKGxlb19zaGFkZXIpOworICAgICAgICB9CisgICAgICAgIGZpbmFsIGZsb2F0IHN0cm9rZSA9IEFuZHJvaWRVdGlsaXRpZXMuZHBmMigxLjJmKTsKKyAgICAgICAgbGVvX21hdHJpeC5zZXRTY2FsZShyZWN0LndpZHRoKCksIHJlY3QuaGVpZ2h0KCkpOworICAgICAgICBsZW9fbWF0cml4LnBvc3RUcmFuc2xhdGUocmVjdC5sZWZ0LCByZWN0LnRvcCk7CisgICAgICAgIGxlb19zaGFkZXIuc2V0TG9jYWxNYXRyaXgobGVvX21hdHJpeCk7CisgICAgICAgIGxlb19yaW0uc2V0U3Ryb2tlV2lkdGgoc3Ryb2tlKTsKKyAgICAgICAgbGVvX3JpbS5zZXRBbHBoYSgoaW50KSAoMHhGRiAqIGFscGhhKSk7CisgICAgICAgIGxlb19yZWN0LnNldChyZWN0KTsKKyAgICAgICAgbGVvX3JlY3QuaW5zZXQoc3Ryb2tlIC8gMmYsIHN0cm9rZSAvIDJmKTsKKyAgICAgICAgY2FudmFzLmRyYXdSb3VuZFJlY3QobGVvX3JlY3QsIHJhZGl1cywgcmFkaXVzLCBsZW9fcmltKTsKKyAgICB9CisKICAgICBwdWJsaWMgdm9pZCBzdG9wTG9hZGluZyhpbnQga2V5KSB7CiAgICAgICAgIHN0b3BMb2FkaW5nKGZpbmQoa2V5KSk7CiAgICAgfQo= | base64 -d > "$RUNNER_TEMP/glass.patch"
+        git apply "$RUNNER_TEMP/glass.patch"
         F=$(grep -rl --include=BuildVars.java 'APP_HASH' TMessagesProj/src/main/java)
         sed -i -E "s/(int APP_ID = )[0-9]+;/\1$API_ID;/; s/(String APP_HASH = )\"[^\"]*\";/\1\"$API_HASH\";/" "$F"
         grep -q "APP_ID = $API_ID;" "$F"
@@ -140,19 +142,22 @@ jobs:
         INU_BUILD: ${{ steps.info.outputs.ver-code }}
         INU_BUILD_TYPE: release
         ABI_FILTERS: arm64-v8a
+        SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
+        PW: ${{ secrets.SIGNING_PASSWORD }}
       run: |
         set -euo pipefail
         export RELEASE_KEYSTORE_PATH="$RUNNER_TEMP/test.keystore"
-        keytool -genkeypair -keystore "$RELEASE_KEYSTORE_PATH" -storetype PKCS12 -storepass android -keypass android -alias test -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Leogram Test"
+        [ -n "$SIGNING_KEY" ] && [ -n "$PW" ] || { echo "::error::Signing secrets missing"; exit 1; }
+        echo "$SIGNING_KEY" | tr -d '[:space:]' | base64 -d > "$RELEASE_KEYSTORE_PATH"
         ./gradlew --no-daemon :TMessagesProj_App:assembleRelease \
           -Pinu.external.engines=true -Pinu.engine.hostBuild="$COMMIT_ID" \
           -Pinu.engine.publicKey="$(cat ../src/engine/public-key.spki)" \
-          -PRELEASE_STORE_PASSWORD=android -PRELEASE_KEY_PASSWORD=android -PRELEASE_KEY_ALIAS=test
+          -PRELEASE_STORE_PASSWORD="$PW" -PRELEASE_KEY_PASSWORD="$PW" -PRELEASE_KEY_ALIAS=leogram
         mkdir -p "$GITHUB_WORKSPACE/out"
-        cp TMessagesProj_App/build/outputs/apk/release/app.apk "$GITHUB_WORKSPACE/out/Leogram-test.apk"
+        cp TMessagesProj_App/build/outputs/apk/release/app.apk "$GITHUB_WORKSPACE/out/Leogram.apk"
     - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
       with:
         name: Leogram-test
-        path: out/Leogram-test.apk
+        path: out/Leogram.apk
         if-no-files-found: error
         retention-days: 1
