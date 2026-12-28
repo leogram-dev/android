@@ -1,0 +1,32 @@
+name: Get profile files
+on: workflow_dispatch
+jobs:
+  get:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rebuild only the profile screen files
+        run: |
+          set -euo pipefail
+          COMMIT=$(sed -n 's/^upstream = "\(.*\)"/\1/p' patches.toml)
+          git init -q tg
+          cd tg
+          git fetch -q --depth 1 --filter=blob:none https://github.com/TelegramMessenger/Telegram-Android "$COMMIT"
+          git remote add origin https://github.com/TelegramMessenger/Telegram-Android
+          git config remote.origin.promisor true
+          git config remote.origin.partialclonefilter blob:none
+          FILES=$(git ls-tree -r --name-only FETCH_HEAD | grep -E '/(ProfileActivity|ProfileActionsView|ProfileGiftsView)\.java$')
+          git checkout FETCH_HEAD -- $FILES
+          INCLUDE=()
+          for f in $FILES; do INCLUDE+=("--include=$f"); done
+          sed -n 's/^\[patches\."\(.*\)"\]/\1/p' ../patches.toml | while read -r p; do
+            if grep -qE '^diff --git .*/(ProfileActivity|ProfileActionsView|ProfileGiftsView)\.java' "../patches/$p"; then
+              git apply "${INCLUDE[@]}" "../patches/$p" || { echo "Failed at $p"; exit 1; }
+            fi
+          done
+          mkdir ../profile-files
+          cp $FILES ../profile-files/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: profile-files
+          path: profile-files
