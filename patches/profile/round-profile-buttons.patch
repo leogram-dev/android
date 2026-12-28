@@ -1,0 +1,12 @@
+diff --git a/TMessagesProj/src/main/java/org/telegram/ui/Components/ProfileActionsView.java b/TMessagesProj/src/main/java/org/telegram/ui/Components/ProfileActionsView.java
+index a83a665..c18b3ae 100644
+--- a/TMessagesProj/src/main/java/org/telegram/ui/Components/ProfileActionsView.java
++++ b/TMessagesProj/src/main/java/org/telegram/ui/Components/ProfileActionsView.java
+@@ -259,6 +259,7 @@ public class ProfileActionsView extends View {
+         out.set(actionRect);
+         if (inu_materialLayout) {
+             out.bottom = Math.min(out.bottom, out.top + getRoundRadius() * 2f);
++            out.inset(Math.max(0f, (out.width() - out.height()) / 2f), 0f);
+         }
+     }
+ 
