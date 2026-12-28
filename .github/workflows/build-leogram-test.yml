@@ -140,6 +140,54 @@ jobs:
         a = '= ProfileHelper.useMaterialProfileActions();'
         edit(page, a, '= ProfileHelper.useMaterialProfileActions() || ProfileHelper.useIosProfileStyle();', 2)
         edit(page, 'inu_materialProfileActions ? 94 : 74', 'inu_materialProfileActions ? (ProfileHelper.useIosProfileStyle() ? 98 : 94) : 74', 2)
+        cell = 'TMessagesProj/src/main/java/org/telegram/ui/Cells/TextDetailCell.java'
+        a = '    private boolean multiline;\n'
+        edit(cell, a, a + '    private boolean leo_ios;\n')
+        for a in ['        textView.setText(text);\n        valueTextView.setText(value);\n        rightValueTextView.setVisibility(View.GONE);',
+                  '        textView.setText(text);\n        valueTextView.setText(value);\n        rightValueTextView.setVisibility(View.VISIBLE);',
+                  "        textView.setText(Emoji.replaceEmoji(text, textView.getPaint().getFontMetricsInt(), false));\n        valueTextView.setText(value);"]:
+            edit(cell, a, a.replace('valueTextView.setText(value);', 'valueTextView.setText(leo_label(value));'))
+        a = '    public void setContentDescriptionValueFirst('
+        edit(cell, a, '''    /** iOS profile style: a small lowercase label above the value. */
+            public void leo_useIosStyle() {
+                leo_ios = true;
+                valueTextView.setPadding(0, 0, 0, 0);
+            }
+
+            private CharSequence leo_label(CharSequence label) {
+                if (!leo_ios || !(label instanceof String)) {
+                    return label;
+                }
+                String s = (String) label;
+                if (s.equals("ID") || s.matches("(?s).*[0-9(@].*")) {
+                    return s;
+                }
+                return s.toLowerCase();
+            }
+
+            @Override
+            protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
+                super.onLayout(changed, left, top, right, bottom);
+                if (!leo_ios) {
+                    return;
+                }
+                final int labelTop = dp(9);
+                final int textTop = labelTop + valueTextView.getMeasuredHeight();
+                valueTextView.layout(valueTextView.getLeft(), labelTop, valueTextView.getRight(), textTop);
+                textView.layout(textView.getLeft(), textTop, textView.getRight(), textTop + textView.getMeasuredHeight());
+            }
+
+        ''' + a)
+        a = '            multiline ? heightMeasureSpec : MeasureSpec.makeMeasureSpec(dp(60) + (needDivider ? 1 : 0), MeasureSpec.EXACTLY)\n        );\n'
+        edit(cell, a, a + '''        if (leo_ios && multiline) {
+                    final int height = dp(14) + valueTextView.getMeasuredHeight() + textView.getMeasuredHeight();
+                    setMeasuredDimension(getMeasuredWidth(), Math.max(dp(60), height) + (needDivider ? 1 : 0));
+                }
+        ''')
+        a = '                    textDetailCell.setContentDescriptionValueFirst(true);\n'
+        edit(page, a, a + '                    if (ProfileHelper.useIosProfileStyle()) {\n                        textDetailCell.leo_useIosStyle();\n                    }\n')
+        a = 'drawBackdropCard(canvas, listView, rect, topRadius, bottomRadius, alpha));'
+        edit(page, a, 'drawBackdropCard(canvas, listView, rect,\n                ProfileHelper.useIosProfileStyle() ? topRadius * 1.4f : topRadius,\n                ProfileHelper.useIosProfileStyle() ? bottomRadius * 1.4f : bottomRadius,\n                alpha));')
         PY
         python3 "$RUNNER_TEMP/java.py"
         F=$(grep -rl --include=BuildVars.java 'APP_HASH' TMessagesProj/src/main/java)
