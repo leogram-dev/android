@@ -261,6 +261,75 @@ jobs:
         # ID row: only "id"
         a = 'ProfileHelper.getIdSubtitle(userId != 0 ? getMessagesController().getUser(userId) : null, chatId != 0 ? getMessagesController().getChat(chatId) : null), false);'
         edit(page, a, 'ProfileHelper.useIosProfileStyle() ? "id" : ' + a)
+        # lowercase, regular-weight labels
+        a = 'new Text(cs, inu_materialLayout ? 13 : 11, AndroidUtilities.bold())'
+        edit(view, a, 'new Text(inu_iosStyle ? cs.toString().toLowerCase() : cs, inu_materialLayout ? 13 : 11,\n                    inu_iosStyle ? android.graphics.Typeface.DEFAULT : AndroidUtilities.bold())')
+        # transparent cards
+        a = '    private void drawBackdropCard(Canvas canvas, View list, RectF rect, float topRadius, float bottomRadius, float alpha) {\n'
+        edit(page, a, '''    private final Paint leo_cardPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            private final Path leo_cardPath = new Path();
+            private final Paint leo_patternPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            private final Path leo_fox = new Path();
+
+            private int leo_tint(int alpha, boolean colored) {
+                final int base = colored ? 0xFFFFFFFF : getThemedColor(Theme.key_windowBackgroundWhiteBlackText);
+                return (base & 0x00FFFFFF) | (alpha << 24);
+            }
+
+            /** A small fox head repeated over the whole screen. */
+            private void leo_drawPattern(Canvas canvas, int width, int height, float colored, float alpha) {
+                if (leo_fox.isEmpty()) {
+                    final float u = dp(1);
+                    leo_fox.moveTo(-9 * u, -8 * u);
+                    leo_fox.lineTo(-3 * u, -4 * u);
+                    leo_fox.lineTo(3 * u, -4 * u);
+                    leo_fox.lineTo(9 * u, -8 * u);
+                    leo_fox.lineTo(8 * u, 1 * u);
+                    leo_fox.lineTo(0, 8 * u);
+                    leo_fox.lineTo(-8 * u, 1 * u);
+                    leo_fox.close();
+                }
+                final int color = colored > 0.5f ? 0x30000000 : leo_tint(0x14, false);
+                leo_patternPaint.setColor(Theme.multAlpha(color, alpha));
+                final float stepX = dp(58), stepY = dp(48);
+                int row = 0;
+                for (float y = dp(20); y < height + stepY; y += stepY, row++) {
+                    for (float x = (row % 2) * stepX / 2f; x < width + stepX; x += stepX) {
+                        canvas.save();
+                        canvas.translate(x, y);
+                        canvas.drawPath(leo_fox, leo_patternPaint);
+                        canvas.restore();
+                    }
+                }
+            }
+
+        ''' + a + '''        if (ProfileHelper.useIosProfileStyle()) {
+                    leo_cardPaint.setColor(Theme.multAlpha(leo_tint(0x1C, getBackdropProgress() > 0.5f), alpha));
+                    leo_cardPath.rewind();
+                    leo_cardPath.addRoundRect(rect, new float[]{topRadius, topRadius, topRadius, topRadius,
+                            bottomRadius, bottomRadius, bottomRadius, bottomRadius}, Path.Direction.CW);
+                    canvas.drawPath(leo_cardPath, leo_cardPaint);
+                    return;
+                }
+        ''')
+        # background pattern
+        a = '                if (colored > 0f) {\n                    backdrop.draw(canvas, colored);\n                }\n'
+        edit(page, a, a + '''                if (ProfileHelper.useIosProfileStyle()) {
+                            leo_drawPattern(canvas, getMeasuredWidth(), getMeasuredHeight(), colored, transition);
+                        }
+        ''')
+        # gift bubbles: always bubbles, a bit bigger
+        gifts = base + 'Components/ProfileGiftsView.java'
+        edit(page, 'giftsView.setBubbles(newDesign);', 'giftsView.setBubbles(newDesign || ProfileHelper.useIosProfileStyle());')
+        edit(gifts, 'final float scale = bubbleScale * bounce.getScale(0.1f);', 'final float scale = bubbleScale * bounce.getScale(0.1f)\n                    * (desu.inugram.helpers.profile.ProfileHelper.useIosProfileStyle() ? 1.25f : 1f);')
+        # ID row when the DC line is formatted differently
+        for a in ['    public void setTextAndValue(CharSequence text, CharSequence value, boolean divider) {\n',
+                  '    public void setTextWithEmojiAndValue(CharSequence text, CharSequence value, boolean divider) {\n']:
+            edit(cell, a, a + '''        if (leo_ios && text != null && value != null && value.toString().startsWith("DC") && text.toString().startsWith("ID: ")) {
+                    text = text.toString().substring(4);
+                    value = "id";
+                }
+        ''')
         PY
         python3 "$RUNNER_TEMP/java.py"
         F=$(grep -rl --include=BuildVars.java 'APP_HASH' TMessagesProj/src/main/java)
