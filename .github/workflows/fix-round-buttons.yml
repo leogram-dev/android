@@ -1,0 +1,26 @@
+name: Fix round buttons
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  fix:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fix the patch label and save it
+        run: |
+          set -euo pipefail
+          sed -i -E '/^\[patches\."profile\/round-profile-buttons\.patch"\]/,/^message/ s/^(author = ".+) <([^<>]+)>"$/\1 \2"/' patches.toml
+          python3 - <<'PY'
+          import re, tomllib
+          with open('patches.toml', 'rb') as f:
+              patches = tomllib.load(f)['patches']
+          rule = r'^.+ [^\s<>@]+@[^\s<>@]+$'
+          bad = [p for p, m in patches.items() if not re.match(rule, m['author'])]
+          assert not bad, f'Still wrong: {bad}'
+          PY
+          if git diff --quiet; then echo "Already fixed"; exit 0; fi
+          git config user.name "$GITHUB_ACTOR"
+          git config user.email "$GITHUB_ACTOR@users.noreply.github.com"
+          git commit -am "[profile] fix round buttons patch label"
+          git push
