@@ -319,7 +319,7 @@ jobs:
                         }
         ''')
         # gift bubbles: always bubbles, a bit bigger
-        gifts = base + 'Components/ProfileGiftsView.java'
+        gifts = base + 'Stars/ProfileGiftsView.java'
         edit(page, 'giftsView.setBubbles(newDesign);', 'giftsView.setBubbles(newDesign || ProfileHelper.useIosProfileStyle());')
         edit(gifts, 'final float scale = bubbleScale * bounce.getScale(0.1f);', 'final float scale = bubbleScale * bounce.getScale(0.1f)\n                    * (desu.inugram.helpers.profile.ProfileHelper.useIosProfileStyle() ? 1.25f : 1f);')
         # ID row when the DC line is formatted differently
