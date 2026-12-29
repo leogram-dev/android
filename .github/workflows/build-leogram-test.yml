@@ -460,6 +460,96 @@ jobs:
                         return %s;
                     }
                     return ColorUtils''' % colour))
+        # header icons: white (dark on a light page), not the app theme's accent
+        a = 'final int iconsColor = ColorUtils.blendARGB(profileIconsColor, '
+        edit(page, a, '''final int leo_icons = !ProfileHelper.useIosProfileStyle() ? profileIconsColor
+                        : Theme.isCurrentThemeDark() ? Color.WHITE
+                        : ColorUtils.blendARGB(getContentColor(Theme.key_windowBackgroundWhiteBlackText), Color.WHITE, buttonsPhotoProgress);
+                final int iconsColor = ColorUtils.blendARGB(leo_icons, ''')
+        # liquid glass look: a glow inside the edge and brighter highlights on the rim
+        a = '        canvas.drawRoundRect(leo_rect, radius, radius, leo_rim);\n'
+        edit(view, a, '''        if (leo_glowShader == null) {
+                    leo_glowShader = new android.graphics.RadialGradient(0.5f, 0.5f, 0.5f,
+                            new int[]{0x00FFFFFF, 0x00FFFFFF, 0x14FFFFFF, 0x55FFFFFF},
+                            new float[]{0f, 0.6f, 0.82f, 1f}, Shader.TileMode.CLAMP);
+                    leo_glow.setShader(leo_glowShader);
+                }
+                leo_glowShader.setLocalMatrix(leo_matrix);
+                leo_glow.setAlpha((int) (0xFF * alpha));
+                canvas.drawRoundRect(rect, radius, radius, leo_glow);
+        ''' + a)
+        a = '    private void leo_drawRim('
+        edit(view, a, '''    private final Paint leo_glow = new Paint(Paint.ANTI_ALIAS_FLAG);
+            private android.graphics.RadialGradient leo_glowShader;
+
+        ''' + a)
+        edit(view, '{0xCCFFFFFF, 0x14FFFFFF, 0x14FFFFFF, 0x80FFFFFF}', '{0xF2FFFFFF, 0x1EFFFFFF, 0x1EFFFFFF, 0xB3FFFFFF}')
+        edit(page, 'return 0x40FFFFFF;', 'return 0x99FFFFFF;')
+        edit(page, 'return 0x28FFFFFF;', 'return 0x66FFFFFF;')
+        # the arrow and menu buttons: the same glow and highlights as the action buttons
+        bar = 'TMessagesProj/src/main/java/org/telegram/ui/ActionBar/SimpleActionBar.java'
+        a = '            glassBack.draw(canvas);\n'
+        edit(bar, a, a + '''            if (leo_liquid) {
+                        leo_drawLiquid(canvas, cx - hw, cy - hh, cx + hw, cy + hh, backButton.getAlpha());
+                    }
+        ''')
+        a = '                glassMenu.draw(canvas);\n'
+        edit(bar, a, a + '''                if (leo_liquid) {
+                            leo_drawLiquid(canvas, menuPillRect.left, menuPillRect.top, menuPillRect.right, menuPillRect.bottom,
+                                    glassMenu.getAlpha() / 255f);
+                        }
+        ''')
+        a = '    private BlurredBackgroundDrawable glassBack;\n'
+        edit(bar, a, a + '''    public boolean leo_liquid;
+            private final android.graphics.Paint leo_glow = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+            private final android.graphics.Paint leo_rim = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+            private final android.graphics.Matrix leo_matrix = new android.graphics.Matrix();
+            private final android.graphics.RectF leo_rect = new android.graphics.RectF();
+            private android.graphics.RadialGradient leo_glowShader;
+            private android.graphics.LinearGradient leo_rimShader;
+
+            private void leo_drawLiquid(android.graphics.Canvas canvas, float left, float top, float right, float bottom, float alpha) {
+                if (leo_glowShader == null) {
+                    leo_glowShader = new android.graphics.RadialGradient(0.5f, 0.5f, 0.5f,
+                            new int[]{0x00FFFFFF, 0x00FFFFFF, 0x14FFFFFF, 0x55FFFFFF},
+                            new float[]{0f, 0.6f, 0.82f, 1f}, android.graphics.Shader.TileMode.CLAMP);
+                    leo_glow.setShader(leo_glowShader);
+                    leo_rimShader = new android.graphics.LinearGradient(0, 0, 1, 1,
+                            new int[]{0xF2FFFFFF, 0x1EFFFFFF, 0x1EFFFFFF, 0xB3FFFFFF},
+                            new float[]{0f, 0.38f, 0.66f, 1f}, android.graphics.Shader.TileMode.CLAMP);
+                    leo_rim.setStyle(android.graphics.Paint.Style.STROKE);
+                    leo_rim.setShader(leo_rimShader);
+                }
+                leo_rect.set(left, top, right, bottom);
+                leo_matrix.setScale(leo_rect.width(), leo_rect.height());
+                leo_matrix.postTranslate(left, top);
+                leo_glowShader.setLocalMatrix(leo_matrix);
+                leo_rimShader.setLocalMatrix(leo_matrix);
+                final float radius = leo_rect.height() / 2f;
+                leo_glow.setAlpha((int) (0xFF * alpha));
+                canvas.drawRoundRect(leo_rect, radius, radius, leo_glow);
+                final float stroke = org.telegram.messenger.AndroidUtilities.dpf2(1.2f);
+                leo_rim.setStrokeWidth(stroke);
+                leo_rim.setAlpha((int) (0xFF * alpha));
+                leo_rect.inset(stroke / 2f, stroke / 2f);
+                canvas.drawRoundRect(leo_rect, radius, radius, leo_rim);
+            }
+        ''')
+        a = '        simpleActionBar.setButtonsGlass(buttonsGlass.headerFactory);\n'
+        edit(page, a, a + '        simpleActionBar.leo_liquid = ProfileHelper.useIosProfileStyle();\n')
+        edit(page, 'return 0x99FFFFFF;', 'return 0;')
+        edit(page, 'return 0x66FFFFFF;', 'return 0;')
+        # card icons (QR, calendar): white in dark themes, black in light ones
+        a = 'valueTextView.setPadding(0, 0, 0, 0);\n'
+        edit(cell, a, a + '        leo_tintIcon();\n')
+        a = '    @Override\n    public void updateColors() {\n'
+        edit(cell, a, '''    private void leo_tintIcon() {
+                if (leo_ios) {
+                    imageView.setColorFilter(Theme.isCurrentThemeDark() ? 0xFFFFFFFF : 0xFF000000, android.graphics.PorterDuff.Mode.SRC_IN);
+                }
+            }
+
+        ''' + a + '        leo_tintIcon();\n')
         PY
         python3 "$RUNNER_TEMP/java.py"
         F=$(grep -rl --include=BuildVars.java 'APP_HASH' TMessagesProj/src/main/java)
