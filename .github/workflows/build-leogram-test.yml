@@ -51,9 +51,6 @@ jobs:
         edit('src/res/values/strings_inu.xml', '</resources>',
              '    <string name="InuIosProfileStyle">iOS profile style</string>\n'
              '    <string name="InuIosProfileStyleInfo">Round glass buttons on profiles</string>\n</resources>')
-        a = 'fun useProfilePhotoGradientFade(): Boolean = InuConfig.PROFILE_PHOTO_GRADIENT_FADE.value\n'
-        edit('src/fork/helpers/profile/ProfileHelper.kt', a,
-             'fun useProfilePhotoGradientFade(): Boolean = InuConfig.PROFILE_PHOTO_GRADIENT_FADE.value || InuConfig.IOS_PROFILE_STYLE.value\n')
         PY
         python3 "$RUNNER_TEMP/settings.py"
     - name: Configure git identity
@@ -611,6 +608,119 @@ jobs:
                     }
                 }
         ''')
+        # photo fade: the page's own background, faded in over the bottom of the large photo, under the buttons
+        a = '        avatarContainer2 = new FrameLayout(context) {\n'
+        edit(page, a, a + '''
+            private final Paint leo_fade = new Paint();
+            private android.graphics.LinearGradient leo_fadeShader;
+            private int leo_fadeHeight;
+
+            private void leo_drawPhotoFade(Canvas canvas) {
+                if (!ProfileHelper.useIosProfileStyle() || avatarsViewPager == null
+                        || avatarsViewPager.getVisibility() != View.VISIBLE || !backdrop.isReady()) {
+                    return;
+                }
+                final float colored = getBackdropProgress();
+                final float bottom = avatarsViewPager.getY() + avatarsViewPager.getHeight();
+                final int height = getActionsExtraHeight() + AndroidUtilities.dp(40);
+                if (colored <= 0f || height <= 0) {
+                    return;
+                }
+                if (leo_fadeShader == null || leo_fadeHeight != height) {
+                    leo_fadeHeight = height;
+                    leo_fadeShader = new android.graphics.LinearGradient(0, 0, 0, height,
+                            new int[]{0x00000000, 0x66000000, 0xD9000000, 0xFF000000},
+                            new float[]{0f, 0.4f, 0.75f, 0.98f}, android.graphics.Shader.TileMode.CLAMP);
+                    leo_fade.setShader(leo_fadeShader);
+                    leo_fade.setXfermode(new android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_IN));
+                }
+                float x = 0, y = 0;
+                for (View v = this; v != null && v != fragmentView; v = v.getParent() instanceof View ? (View) v.getParent() : null) {
+                    x += v.getX();
+                    y += v.getY();
+                }
+                final float top = bottom - height;
+                canvas.save();
+                canvas.clipRect(0, top, getWidth(), bottom);
+                canvas.saveLayer(0, top, getWidth(), bottom, null);
+                canvas.save();
+                canvas.translate(-x, -y);
+                backdrop.draw(canvas, colored);
+                canvas.restore();
+                canvas.translate(0, top);
+                canvas.drawRect(0, 0, getWidth(), height, leo_fade);
+                canvas.restore();
+                canvas.restore();
+            }
+        ''')
+
+        a = '                // the selection of the media hides the profile\'s titles, the buttons under them stay\n'
+        edit(page, a, '''                if (child == actionsView) {
+                            leo_drawPhotoFade(canvas);
+                        }
+        ''' + a)
+
+        # Groups pill: the same inner glow and highlights as the buttons
+        drawable = 'TMessagesProj/src/main/java/org/telegram/ui/Components/blur3/drawable/BlurredBackgroundDrawable.java'
+        if not __import__('os').path.exists(drawable):
+            import glob
+            drawable = glob.glob('TMessagesProj/src/main/java/**/BlurredBackgroundDrawable.java', recursive=True)[0]
+        a = '        drawRim(canvas, getAlpha() / 255f);\n'
+        edit(drawable, a, a + '''        if (leo_liquid) {
+                    leo_drawLiquid(canvas, getAlpha() / 255f);
+                }
+        ''')
+        a = '    private static GlassSource softwareSource(GlassSource source) {\n'
+        edit(drawable, a, '''    public boolean leo_liquid;
+            private final Paint leo_glow = new Paint(Paint.ANTI_ALIAS_FLAG);
+            private final Paint leo_rim = new Paint(Paint.ANTI_ALIAS_FLAG);
+            private final Paint leo_edge = new Paint(Paint.ANTI_ALIAS_FLAG);
+            private final Matrix leo_matrix = new Matrix();
+            private final RectF leo_rect = new RectF();
+            private android.graphics.RadialGradient leo_glowShader;
+            private android.graphics.LinearGradient leo_rimShader;
+
+            private void leo_drawLiquid(Canvas canvas, float alpha) {
+                if (leo_glowShader == null) {
+                    leo_glowShader = new android.graphics.RadialGradient(0.5f, 0.5f, 0.5f,
+                            new int[]{0x00FFFFFF, 0x00FFFFFF, 0x14FFFFFF, 0x55FFFFFF},
+                            new float[]{0f, 0.6f, 0.82f, 1f}, Shader.TileMode.CLAMP);
+                    leo_glow.setShader(leo_glowShader);
+                    leo_rimShader = new android.graphics.LinearGradient(0, 0, 1, 1,
+                            new int[]{0xF2FFFFFF, 0x1EFFFFFF, 0x1EFFFFFF, 0xB3FFFFFF},
+                            new float[]{0f, 0.38f, 0.66f, 1f}, Shader.TileMode.CLAMP);
+                    leo_rim.setStyle(Paint.Style.STROKE);
+                    leo_rim.setShader(leo_rimShader);
+                }
+                leo_rect.set(boundProps.boundsWithPadding);
+                leo_matrix.setScale(leo_rect.width(), leo_rect.height());
+                leo_matrix.postTranslate(leo_rect.left, leo_rect.top);
+                leo_glowShader.setLocalMatrix(leo_matrix);
+                leo_rimShader.setLocalMatrix(leo_matrix);
+                final float radius = Math.min(boundProps.radii[0], leo_rect.height() / 2f);
+                leo_glow.setAlpha((int) (0xFF * alpha));
+                canvas.drawRoundRect(leo_rect, radius, radius, leo_glow);
+                final float stroke = org.telegram.messenger.AndroidUtilities.dpf2(1.2f);
+                leo_rim.setStrokeWidth(stroke);
+                leo_rim.setAlpha((int) (0xFF * alpha));
+                leo_rect.inset(stroke / 2f, stroke / 2f);
+                canvas.drawRoundRect(leo_rect, radius, radius, leo_rim);
+                if (!Theme.isCurrentThemeDark()) {
+                    leo_edge.setStyle(Paint.Style.STROKE);
+                    leo_edge.setStrokeWidth(org.telegram.messenger.AndroidUtilities.dpf2(1f));
+                    leo_edge.setColor(0x2E000000);
+                    leo_edge.setAlpha((int) (0x2E * alpha));
+                    canvas.drawRoundRect(leo_rect, radius, radius, leo_edge);
+                }
+            }
+
+        ''' + a)
+        media = 'TMessagesProj/src/main/java/org/telegram/ui/Components/SharedMediaLayout.java'
+        a = '            filterTabsViewBackground.setRadius(dp(18));\n'
+        edit(media, a, a + '            filterTabsViewBackground.leo_liquid = profileActivity instanceof org.telegram.ui.ProfileActivity\n                    && desu.inugram.helpers.profile.ProfileHelper.useIosProfileStyle();\n')
+        # the pill's old even rim is replaced by the highlights above
+        for old in ['Theme.isCurrentThemeDark() ? 0xF2FFFFFF : 0x2E000000', 'Theme.isCurrentThemeDark() ? 0xB3FFFFFF : 0x2E000000']:
+            edit(page, 'return %s;' % old, 'return 0;')
         PY
         python3 "$RUNNER_TEMP/java.py"
         F=$(grep -rl --include=BuildVars.java 'APP_HASH' TMessagesProj/src/main/java)
