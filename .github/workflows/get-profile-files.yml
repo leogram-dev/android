@@ -15,12 +15,12 @@ jobs:
           git remote add origin https://github.com/TelegramMessenger/Telegram-Android
           git config remote.origin.promisor true
           git config remote.origin.partialclonefilter blob:none
-          FILES=$(git ls-tree -r --name-only FETCH_HEAD | grep -E '/(ProfileActivity|ProfileActionsView|ProfileGiftsView|TextDetailCell|AboutLinkCell|ProfileButtonsGlass|SimpleActionBar[A-Za-z]*)\.java$')
+          FILES=$(git ls-tree -r --name-only FETCH_HEAD | grep -E '/(ProfileActivity|ProfileActionsView|ProfileGiftsView|TextDetailCell|AboutLinkCell|ProfileButtonsGlass|SimpleActionBar[A-Za-z]*|SharedMediaLayout|BlurredBackground[A-Za-z]*Drawable[A-Za-z]*)\.java$')
           git checkout FETCH_HEAD -- $FILES
           INCLUDE=()
           for f in $FILES; do INCLUDE+=("--include=$f"); done
           sed -n 's/^\[patches\."\(.*\)"\]/\1/p' ../patches.toml | while read -r p; do
-            if grep -qE '^diff --git .*/(ProfileActivity|ProfileActionsView|ProfileGiftsView|TextDetailCell|AboutLinkCell|ProfileButtonsGlass|SimpleActionBar[A-Za-z]*)\.java' "../patches/$p"; then
+            if grep -qE '^diff --git .*/(ProfileActivity|ProfileActionsView|ProfileGiftsView|TextDetailCell|AboutLinkCell|ProfileButtonsGlass|SimpleActionBar[A-Za-z]*|SharedMediaLayout|BlurredBackground[A-Za-z]*Drawable[A-Za-z]*)\.java' "../patches/$p"; then
               git apply "${INCLUDE[@]}" "../patches/$p" || { echo "Failed at $p"; exit 1; }
             fi
           done
