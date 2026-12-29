@@ -51,6 +51,12 @@ jobs:
         edit('src/res/values/strings_inu.xml', '</resources>',
              '    <string name="InuIosProfileStyle">iOS profile style</string>\n'
              '    <string name="InuIosProfileStyleInfo">Round glass buttons on profiles</string>\n</resources>')
+        edit('src/res/values/strings_inu.xml', '</resources>', '    <string name="InuProfileMore">More</string>\n</resources>')
+        dot = 'M%s,12a2,2 0,1 0,4 0a2,2 0,1 0,-4 0z'
+        open('src/res/drawable/leo_profile_more.xml', 'w').write(
+            '<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" '
+            'android:viewportWidth="24" android:viewportHeight="24">\n    <path android:fillColor="#FFFFFFFF" android:pathData="'
+            + ''.join(dot % x for x in (3, 10, 17)) + '"/>\n</vector>\n')
         PY
         python3 "$RUNNER_TEMP/settings.py"
     - name: Configure git identity
@@ -751,6 +757,353 @@ jobs:
         J='{"project_info": {"project_number": "123456789012", "project_id": "leogram-test", "storage_bucket": "leogram-test.appspot.com"}, "client": [{"client_info": {"mobilesdk_app_id": "1:123456789012:android:0123456789abcdef", "android_client_info": {"package_name": "dev.leogram.app"}}, "oauth_client": [], "api_key": [{"current_key": "AIza00000000000000000000000000000000000"}], "services": {}}], "configuration_version": "1"}'
         echo "$J" > TMessagesProj/google-services.json
         echo "$J" > TMessagesProj_App/google-services.json
+    - name: Ten profile changes
+      working-directory: worktree
+      run: |
+        cat > "$RUNNER_TEMP/ten.py" <<'PY'
+        exec(open(__import__('os').environ['RUNNER_TEMP'] + '/edit.py').read())
+        base = 'TMessagesProj/src/main/java/org/telegram/ui/'
+        view = base + 'Components/ProfileActionsView.java'
+        page = base + 'ProfileActivity.java'
+        item = base + 'ActionBar/SimpleActionBarMenuItem.java'
+        music = base + 'Components/ProfileMusicView.java'
+        gifts = base + 'Stars/ProfileGiftsView.java'
+        cell = base + 'Cells/TextDetailCell.java'
+        hours = base + 'Business/ProfileHoursCell.java'
+        location = base + 'Business/ProfileLocationCell.java'
+        ios = 'desu.inugram.helpers.profile.ProfileHelper.useIosProfileStyle()'
+
+        # 1. More as the last button; users get message, mute, call, More
+        a = '    public static final int KEY_QR = 100; // inu\n'
+        edit(view, a, a + '    public static final int KEY_MORE = 101;\n')
+        a = '        QR(R.string.QrCode, R.drawable.header_qr_24, R.drawable.outline_header_qr_24, R.drawable.entiny_qr_code);\n'
+        edit(view, a, a.replace(');\n', '),\n') +
+             '        MORE(R.string.InuProfileMore, R.drawable.leo_profile_more, R.drawable.leo_profile_more, R.drawable.leo_profile_more);\n')
+        a = '''                insertIfAvailable(out, KEY_VIDEO);
+                        insertIfNotAvailable(out, KEY_GIFT, KEY_VIDEO);
+        '''
+        edit(view, a, '''                if (inu_iosStyle) {
+                            insertIfNotAvailable(out, KEY_GIFT, KEY_CALL);
+                        } else {
+                            insertIfAvailable(out, KEY_VIDEO);
+                            insertIfNotAvailable(out, KEY_GIFT, KEY_VIDEO);
+                        }
+        ''')
+        a = '        AndroidUtilities.runOnUIThread(() -> {\n            int oldCount = activeCount;\n'
+        edit(view, a, '        if (inu_iosStyle) {\n            out.add(getOrCreate(KEY_MORE));\n        }\n\n' + a)
+        a = '''            case KEY_NOTIFICATION:
+                        newAction = new Action();
+        '''
+        edit(view, a, '''            case KEY_MORE:
+                        newAction = new Action(ActionButton.MORE);
+                        break;
+        ''' + a)
+
+        # 2 and 3. More opens the old three-dots menu (with Video in it); the dots themselves go
+        a = '    private boolean shown = true;\n'
+        edit(item, a, a + '''    private boolean leo_popupOnly;
+
+            /** No button in the header: the menu only opens as a popup from somewhere else. */
+            public void leo_setPopupOnly(boolean value) {
+                leo_popupOnly = value;
+                if (value) {
+                    setShown(false, false);
+                }
+            }
+        ''')
+        a = '    public void setShown(boolean shown, boolean animated) {\n'
+        edit(item, a, a + '        shown = shown && !leo_popupOnly;\n')
+        edit(item, '        return parentMenu.parentBar.getMenuOverlay();',
+             '        return leo_popupOnly ? null : parentMenu.parentBar.getMenuOverlay();')
+        a = '        otherItem.removeAllSubItems();\n        animatingItem = null;\n'
+        edit(page, a, a + '''        final boolean leo_more = ProfileHelper.useIosProfileStyle() && actionsView != null && !myProfile;
+                if (otherItem instanceof org.telegram.ui.ActionBar.SimpleActionBarMenuItem) {
+                    ((org.telegram.ui.ActionBar.SimpleActionBarMenuItem) otherItem).leo_setPopupOnly(leo_more);
+                }
+        ''')
+        a = '                    videoCallItemVisible = userInfo.video_calls_available;\n'
+        edit(page, a, a + '''                    if (leo_more && videoCallItemVisible) {
+                                otherItem.addSubItem(video_call_item, R.drawable.profile_video, LocaleController.getString(R.string.VideoCall));
+                            }
+        ''')
+        a = '                    case ProfileActionsView.KEY_GIFT:\n'
+        edit(page, a, '''                    case ProfileActionsView.KEY_MORE:
+                                if (otherItem != null) {
+                                    otherItem.inu_toggleSubMenuFrom(actionsView);
+                                }
+                                break;
+        ''' + a)
+
+        # 4. a white < instead of the back arrow
+        a = '            simpleActionBar.setBackButtonImage(R.drawable.ic_ab_back);\n'
+        edit(page, a, '''            if (ProfileHelper.useIosProfileStyle()) {
+                        simpleActionBar.setBackButtonDrawable(new LeoBackDrawable());
+                    } else {
+                        simpleActionBar.setBackButtonImage(R.drawable.ic_ab_back);
+                    }
+        ''')
+        a = '            buttonsGlass.setColoredProgress(getBackdropProgress());\n        }'
+        edit(page, a, a + '''
+                if (ProfileHelper.useIosProfileStyle() && simpleActionBar.getBackButton() != null) {
+                    simpleActionBar.getBackButton().invalidate();
+                }''')
+        a = '    private void fixAvatarImageInCenter() {\n'
+        edit(page, a, '''    /** White; dark only in a light theme once the header turns into the plain bar over the media. */
+            private class LeoBackDrawable extends android.graphics.drawable.Drawable {
+                private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+                private final Path path = new Path();
+                private int alpha = 255;
+
+                @Override
+                public void draw(Canvas canvas) {
+                    final float plain = Theme.isCurrentThemeDark() ? 0f : Utilities.clamp01(getHeaderButtonsSimpleFactor());
+                    paint.setStyle(Paint.Style.STROKE);
+                    paint.setStrokeCap(Paint.Cap.ROUND);
+                    paint.setStrokeJoin(Paint.Join.ROUND);
+                    paint.setStrokeWidth(AndroidUtilities.dpf2(2.4f));
+                    paint.setColor(ColorUtils.blendARGB(Color.WHITE, getThemedColor(Theme.key_windowBackgroundWhiteBlackText), plain));
+                    paint.setShadowLayer(AndroidUtilities.dpf2(3f), 0, AndroidUtilities.dpf2(0.5f), Theme.multAlpha(0x80000000, 1f - plain));
+                    paint.setAlpha(alpha);
+                    path.rewind();
+                    path.moveTo(AndroidUtilities.dpf2(14f), AndroidUtilities.dpf2(5f));
+                    path.lineTo(AndroidUtilities.dpf2(7.5f), AndroidUtilities.dpf2(12f));
+                    path.lineTo(AndroidUtilities.dpf2(14f), AndroidUtilities.dpf2(19f));
+                    canvas.drawPath(path, paint);
+                }
+
+                @Override
+                public void setAlpha(int alpha) {
+                    this.alpha = alpha;
+                }
+
+                @Override
+                public void setColorFilter(android.graphics.ColorFilter filter) {
+                    // the header tints its icons with the theme: this one stays white
+                }
+
+                @Override
+                public int getOpacity() {
+                    return android.graphics.PixelFormat.TRANSLUCENT;
+                }
+
+                @Override
+                public int getIntrinsicWidth() {
+                    return AndroidUtilities.dp(24);
+                }
+
+                @Override
+                public int getIntrinsicHeight() {
+                    return AndroidUtilities.dp(24);
+                }
+            }
+
+            /** The small round photo's size in dp. */
+            private int leo_avatarDp() {
+                return ProfileHelper.useIosProfileStyle() ? 120 : 96;
+            }
+
+            /** Extra room between the bigger name and the status under it. */
+            private int leo_titleGap(float diff) {
+                return ProfileHelper.useIosProfileStyle() ? AndroidUtilities.dp(3 + 2 * diff) : 0;
+            }
+
+            /** translationX that centres the name over the full photo. */
+            private float leo_centredNameX(float scale) {
+                final float screen = listView.getMeasuredWidth();
+                final float max = ((screen - AndroidUtilities.dp(18)) / scale - screen / 2f) / (1f - scale / 2f);
+                final float width = Math.min(nameTextView.getExactWidth(), max);
+                return screen / 2f - width * scale / 2f - ((FrameLayout.LayoutParams) nameTextView.getLayoutParams()).leftMargin;
+            }
+
+            private float leo_centredOnlineX() {
+                final float screen = listView.getMeasuredWidth();
+                final float padding = hasFallbackPhoto ? 0 : onlineTextView.getPaddingLeft();
+                final float width = Math.min(onlineTextView.getExactWidth(), screen - AndroidUtilities.dp(36));
+                // the rating badge and the photo's mark are added on the left afterwards: half of them back
+                return screen / 2f - padding - width / 2f - ((FrameLayout.LayoutParams) onlineTextView.getLayoutParams()).leftMargin
+                        - (customPhotoOffset + getRatingViewTranslationXOffset()) / 2f;
+            }
+
+        ''' + a)
+
+        # 6. name and last seen stay centred over the full photo
+        a = 'final float nameTextViewXEnd = AndroidUtilities.dpf2(18f) - ((FrameLayout.LayoutParams) nameTextView.getLayoutParams()).leftMargin;'
+        edit(page, a, '''final float nameTextViewXEnd = ProfileHelper.useIosProfileStyle() ? leo_centredNameX(1.38f)
+                        : AndroidUtilities.dpf2(18f) - ((FrameLayout.LayoutParams) nameTextView.getLayoutParams()).leftMargin;''')
+        a = 'final float onlineTextViewXEnd = AndroidUtilities.dpf2(16f) - ((FrameLayout.LayoutParams) onlineTextView.getLayoutParams()).leftMargin;'
+        edit(page, a, '''final float onlineTextViewXEnd = ProfileHelper.useIosProfileStyle() ? leo_centredOnlineX()
+                        : AndroidUtilities.dpf2(16f) - ((FrameLayout.LayoutParams) onlineTextView.getLayoutParams()).leftMargin;''')
+        edit(page, 'nameTextView.setTranslationX(AndroidUtilities.dpf2(18f) - nameTextView.getLeft());',
+             'nameTextView.setTranslationX(ProfileHelper.useIosProfileStyle() ? leo_centredNameX(1.38f)\n                                : AndroidUtilities.dpf2(18f) - nameTextView.getLeft());')
+        edit(page, 'getOnlineTextViewTranslationXWithOffsets(dpf2(16) - onlineTextView.getLeft(), 0)',
+             'getOnlineTextViewTranslationXWithOffsets(ProfileHelper.useIosProfileStyle() ? leo_centredOnlineX()\n                                : dpf2(16) - onlineTextView.getLeft(), 0)')
+        edit(page, 'AndroidUtilities.dpf2(30f) - nameTextView.getBottom();',
+             'AndroidUtilities.dpf2(ProfileHelper.useIosProfileStyle() ? 36f : 30f) - nameTextView.getBottom();')
+        edit(page, 'dpf2(30f) - nameTextView.getBottom() + additionalTranslationY',
+             'dpf2(ProfileHelper.useIosProfileStyle() ? 36f : 30f) - nameTextView.getBottom() + additionalTranslationY')
+
+        # 7. the small photo 25% bigger, and the header taller to fit it
+        edit(page, 'avatarScale = lerp(42, 96, diff) / 100f;', 'avatarScale = lerp(42, leo_avatarDp(), diff) / 100f;')
+        edit(page, 'avatarScale = lerp(intoSize, 96, diff) / 100f;', 'avatarScale = lerp(intoSize, leo_avatarDp(), diff) / 100f;')
+        edit(page, 'avatarScale = 96f / 100f;', 'avatarScale = leo_avatarDp() / 100f;')
+        edit(page, 'lerp(96 / 42f, 138 / 42f, Math.min(1f, expandProgress * 3f))',
+             'lerp(leo_avatarDp() / 42f, 138 / 42f, Math.min(1f, expandProgress * 3f))')
+        edit(page, 'scale = (24 + (54f + (42 - 24)) * diff) / 42.0f;',
+             'scale = (24 + (54f + (42 - 24) + leo_avatarDp() - 96) * diff) / 42.0f;')
+        edit(page, 'scale = AndroidUtilities.lerp((42f + 54f) / 42f,', 'scale = AndroidUtilities.lerp(leo_avatarDp() / 42f,')
+        edit(page, 'avatarContainer.getScaleX() > 0.96f', 'avatarContainer.getScaleX() > leo_avatarDp() / 100f', 2)
+        edit(page, '            return dp(168f);\n        }\n        return dp(152f);\n',
+             '            return dp(ProfileHelper.useIosProfileStyle() ? 202f : 168f);\n        }\n        return dp(ProfileHelper.useIosProfileStyle() ? 186f : 152f);\n')
+
+        # 8. bigger name and last seen
+        edit(page, 'nameTextView.setTextSizePx(dp(desu.inugram.helpers.theme.NonIslandHelper.chatElements() ? 18 : 17.5f));',
+             'nameTextView.setTextSizePx(dp(ProfileHelper.useIosProfileStyle() ? 21 : desu.inugram.helpers.theme.NonIslandHelper.chatElements() ? 18 : 17.5f));')
+        edit(page, 'onlineTextView.setTextSizePx(dp(desu.inugram.helpers.theme.NonIslandHelper.chatElements() ? 14 : 13.5f));',
+             'onlineTextView.setTextSizePx(dp(ProfileHelper.useIosProfileStyle() ? 15.5f : desu.inugram.helpers.theme.NonIslandHelper.chatElements() ? 14 : 13.5f));')
+        a = 'onlineY = avatarBottom + dp(24) + (float) Math.floor(11 * AndroidUtilities.density) * diff;'
+        edit(page, a, a[:-1] + ' + leo_titleGap(diff);')
+        a = 'onlineY = avatarBottom + AndroidUtilities.dp(24) + (float) Math.floor(11 * AndroidUtilities.density) * diff;'
+        edit(page, a, a[:-1] + ' + leo_titleGap(diff);')
+        edit(page, 'minNameY + AndroidUtilities.dpf2(22.7f);', 'minNameY + AndroidUtilities.dpf2(22.7f) + leo_titleGap(0f);', 2)
+
+        # 5. gift bubbles for every profile that shows gifts: pinned first, else other collectibles, else plain gifts
+        a = '        boolean changed = false;\n        if (gifts.size() != oldGifts.size()) {\n'
+        edit(gifts, a, '''        if (desu.inugram.helpers.profile.ProfileHelper.useIosProfileStyle() && list != null && gifts.isEmpty()) {
+                    for (int pass = 0; pass < 2 && gifts.isEmpty(); pass++) {
+                        for (int i = 0; i < list.gifts.size() && gifts.size() < maxCount; i++) {
+                            final TL_stars.SavedStarGift savedGift = list.gifts.get(i);
+                            if (savedGift.unsaved || savedGift.gift == null) continue;
+                            final Gift gift;
+                            if (pass == 0 && savedGift.gift instanceof TL_stars.TL_starGiftUnique) {
+                                gift = new Gift((TL_stars.TL_starGiftUnique) savedGift.gift);
+                            } else if (pass == 1 && !(savedGift.gift instanceof TL_stars.TL_starGiftUnique) && savedGift.gift.getDocument() != null) {
+                                gift = new Gift(savedGift.gift.id, savedGift.gift.getDocument());
+                            } else {
+                                continue;
+                            }
+                            if (!giftIds.contains(gift.id)) {
+                                gifts.add(gift);
+                                giftIds.add(gift.id);
+                            }
+                        }
+                    }
+                }
+
+        ''' + a)
+        a = '        public Gift(TLRPC.TL_emojiStatusCollectible status) {\n'
+        edit(gifts, a, '''        /** A gift that is not a collectible has no colours of its own: gold. */
+                public Gift(long giftId, TLRPC.Document sticker) {
+                    id = giftId;
+                    document = sticker;
+                    documentId = sticker.id;
+                    color = 0xFFE8B64C;
+                    edgeColor = 0xFFB9802A;
+                    slug = null;
+                    initParticles();
+                }
+
+        ''' + a)
+        a = '        Browser.openUrl(getContext(), "https://t.me/nft/" + gift.slug);\n'
+        edit(gifts, a, '        if (gift.slug == null) {\n            return;\n        }\n' + a)
+
+        # 9. lines: under the birthday, the same one under business hours, none under the location
+        edit(cell, 'if (above == null || !(above.itemView instanceof TextDetailCell || above.itemView instanceof AboutLinkCell)) {',
+             'if (above == null || !(above.itemView instanceof TextDetailCell || above.itemView instanceof AboutLinkCell\n                || above.itemView instanceof org.telegram.ui.Business.ProfileHoursCell)) {')
+        for path in (hours, location):
+            a = '        if (needDivider) {\n            Paint dividerPaint'
+            edit(path, a, '        if (needDivider && !' + ios + ') {\n            Paint dividerPaint')
+            a = '    @Override\n    protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {\n        super.onMeasure('
+            if path == hours:
+                a += '\n'
+            else:
+                a += 'MeasureSpec'
+            edit(path, a, '''    @Override
+            protected void dispatchDraw(Canvas canvas) {
+                super.dispatchDraw(canvas);
+                if (''' + ios + ''') {
+                    org.telegram.ui.Cells.TextDetailCell.leo_drawLine(this, canvas);
+                }
+            }
+
+        ''' + a)
+
+        # 10. the music and balance pills: the same liquid glass as the action buttons
+        a = '        if (trailingView != null) trailingView.setGlassFactory(factory);\n'
+        edit(music, a, a + '        if (' + ios + ') factory = null;\n')
+        a = '        final float alpha = Utilities.clamp01((currentHeight) / dp(21));\n        final float scale = bounce.getScale(0.02f);\n'
+        edit(music, a, '''        final boolean leo_ios = ''' + ios + ''';
+                if (leo_ios) {
+                    final boolean darkText = !Theme.isCurrentThemeDark() && !hasColorById;
+                    textColor = darkText ? Color.BLACK : Color.WHITE;
+                    icon.setColorFilter(darkText ? filterColorBlack : filterColorWhite);
+                    arrowPaint.setColor(Theme.multAlpha(textColor, 0.85f));
+                }
+
+        ''' + a)
+        a = '''        if (glass != null) {
+                    final float radius = rect.height() / 2f;
+        '''
+        edit(music, a, '''        if (leo_ios) {
+                    leo_drawLiquid(canvas, rect.height() / 2f, alpha);
+                } else if (glass != null) {
+                    final float radius = rect.height() / 2f;
+        ''')
+        a = '    private boolean hasVisibleCompanion() {\n'
+        edit(music, a, '''    private final Paint leo_fill = new Paint(Paint.ANTI_ALIAS_FLAG);
+            private final Paint leo_glow = new Paint(Paint.ANTI_ALIAS_FLAG);
+            private final Paint leo_rim = new Paint(Paint.ANTI_ALIAS_FLAG);
+            private final Paint leo_edge = new Paint(Paint.ANTI_ALIAS_FLAG);
+            private final RectF leo_rect = new RectF();
+            private RadialGradient leo_glowShader;
+            private android.graphics.LinearGradient leo_rimShader;
+
+            /** The same tint, glow and rim as ProfileActionsView's iOS style buttons. */
+            private void leo_drawLiquid(Canvas canvas, float radius, float alpha) {
+                final boolean light = !Theme.isCurrentThemeDark();
+                if (parentExpanded > 0f && !(light && !hasColorById)) {
+                    leo_fill.setColor(Color.BLACK);
+                    leo_fill.setAlpha((int) (60 * parentExpanded * alpha));
+                    canvas.drawRoundRect(rect, radius, radius, leo_fill);
+                }
+                leo_fill.setColor(Color.WHITE);
+                leo_fill.setAlpha((int) ((light && !hasColorById ? 150 : 30) * alpha));
+                canvas.drawRoundRect(rect, radius, radius, leo_fill);
+                if (leo_glowShader == null) {
+                    leo_glowShader = new RadialGradient(0.5f, 0.5f, 0.5f,
+                            new int[]{0x00FFFFFF, 0x00FFFFFF, 0x14FFFFFF, 0x55FFFFFF},
+                            new float[]{0f, 0.6f, 0.82f, 1f}, Shader.TileMode.CLAMP);
+                    leo_glow.setShader(leo_glowShader);
+                    leo_rimShader = new android.graphics.LinearGradient(0, 0, 1, 1,
+                            new int[]{0xF2FFFFFF, 0x1EFFFFFF, 0x1EFFFFFF, 0xB3FFFFFF},
+                            new float[]{0f, 0.38f, 0.66f, 1f}, Shader.TileMode.CLAMP);
+                    leo_rim.setStyle(Paint.Style.STROKE);
+                    leo_rim.setShader(leo_rimShader);
+                }
+                matrix.setScale(rect.width(), rect.height());
+                matrix.postTranslate(rect.left, rect.top);
+                leo_glowShader.setLocalMatrix(matrix);
+                leo_rimShader.setLocalMatrix(matrix);
+                leo_glow.setAlpha((int) (0xFF * alpha));
+                canvas.drawRoundRect(rect, radius, radius, leo_glow);
+                final float stroke = AndroidUtilities.dpf2(1.2f);
+                leo_rim.setStrokeWidth(stroke);
+                leo_rim.setAlpha((int) (0xFF * alpha));
+                leo_rect.set(rect);
+                leo_rect.inset(stroke / 2f, stroke / 2f);
+                canvas.drawRoundRect(leo_rect, radius, radius, leo_rim);
+                if (light) {
+                    leo_edge.setStyle(Paint.Style.STROKE);
+                    leo_edge.setStrokeWidth(AndroidUtilities.dpf2(1f));
+                    leo_edge.setColor(0x2E000000);
+                    leo_edge.setShadowLayer(AndroidUtilities.dpf2(4f), 0, AndroidUtilities.dpf2(1.5f), 0xB0000000);
+                    leo_edge.setAlpha((int) (0x2E * alpha));
+                    canvas.drawRoundRect(leo_rect, radius, radius, leo_edge);
+                }
+            }
+
+        ''' + a)
+        PY
+        python3 "$RUNNER_TEMP/ten.py"
     - name: Compute build info
       id: info
       env:
