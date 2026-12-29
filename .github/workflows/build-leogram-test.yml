@@ -47,7 +47,7 @@ jobs:
              a + '\n    @JvmStatic\n    fun useIosProfileStyle(): Boolean = InuConfig.IOS_PROFILE_STYLE.value\n')
         a = '                boolGroup(\n                    "non-island-ui",'
         edit('src/fork/ui/settings/schemas/AppearanceSchemas.kt', a,
-             '                toggle(InuConfig.IOS_PROFILE_STYLE, R.string.InuIosProfileStyle, R.string.InuIosProfileStyleInfo)\n' + a)
+             '                toggle(InuConfig.IOS_PROFILE_STYLE, R.string.InuIosProfileStyle)\n' + a)
         edit('src/res/values/strings_inu.xml', '</resources>',
              '    <string name="InuIosProfileStyle">iOS profile style</string>\n'
              '    <string name="InuIosProfileStyleInfo">Round glass buttons on profiles</string>\n</resources>')
@@ -1104,6 +1104,156 @@ jobs:
         ''' + a)
         PY
         python3 "$RUNNER_TEMP/ten.py"
+    - name: Light theme, info card and bubble changes
+      working-directory: worktree
+      run: |
+        cat > "$RUNNER_TEMP/polish.py" <<'PY'
+        exec(open(__import__('os').environ['RUNNER_TEMP'] + '/edit.py').read())
+        base = 'TMessagesProj/src/main/java/org/telegram/ui/'
+        page = base + 'ProfileActivity.java'
+        cell = base + 'Cells/TextDetailCell.java'
+        view = base + 'Components/ProfileActionsView.java'
+        music = base + 'Components/ProfileMusicView.java'
+        bar = base + 'ActionBar/SimpleActionBar.java'
+        drawable = base + 'Components/blur3/drawable/BlurredBackgroundDrawable.java'
+        gifts = base + 'Stars/ProfileGiftsView.java'
+        hours = base + 'Business/ProfileHoursCell.java'
+        location = base + 'Business/ProfileLocationCell.java'
+        ios = 'desu.inugram.helpers.profile.ProfileHelper.useIosProfileStyle()'
+        colored = 'org.telegram.ui.Cells.TextDetailCell.leo_colored'
+
+        def swap(path, a, b):
+            """Replaces every use of a, which must be there at least once."""
+            s = open(path, encoding='utf-8').read()
+            if a not in s:
+                sys.exit(f'::error::{path}: not found {a!r}')
+            open(path, 'w', encoding='utf-8').write(s.replace(a, b))
+
+        # 1. light theme: a coloured profile looks as it does in a dark theme
+        a = '    private int getContentColor(int key) {\n'
+        edit(page, a, '''    private boolean leo_dark() {
+                return Theme.isCurrentThemeDark() || ProfileHelper.useIosProfileStyle() && topView != null && topView.hasColorById;
+            }
+
+        ''' + a)
+        edit(page, 'final boolean leo_dark = Theme.isCurrentThemeDark();', 'final boolean leo_dark = leo_dark();')
+        for n in ('1', '2'):
+            edit(page, f'color{n} = peerColor.getBgColor{n}(Theme.isCurrentThemeDark());',
+                 f'color{n} = peerColor.getBgColor{n}(Theme.isCurrentThemeDark() || ProfileHelper.useIosProfileStyle());')
+        edit(page, 'leo_shade(leo_photo, 0.7f) : color1, Theme.isCurrentThemeDark())) {',
+             'leo_shade(leo_photo, 0.7f) : color1, leo_dark())) {')
+        edit(page, 'ProfileHelper.useIosProfileStyle() && Theme.isCurrentThemeDark()) {\n                    buttonsGlass',
+             'ProfileHelper.useIosProfileStyle() && leo_dark()) {\n                    buttonsGlass')
+        edit(page, '!Theme.isCurrentThemeDark() && contentLight < 0.5f', '!leo_dark() && contentLight < 0.5f')
+        for a in ['Theme.isCurrentThemeDark() ? 0x1EFFFFFF : 0x96FFFFFF', 'return Theme.isCurrentThemeDark() ? 0 : 0x30000000;',
+                  'return Theme.isCurrentThemeDark() ? 0x1EFFFFFF : 0xC8FFFFFF;', ': Theme.isCurrentThemeDark() ? Color.WHITE']:
+            edit(page, a, a.replace('Theme.isCurrentThemeDark()', 'leo_dark()'))
+        a = '            final int color2 = color2Animated.set(this.color2);\n'
+        edit(page, a, a + '            org.telegram.ui.Cells.TextDetailCell.leo_colored = hasColorById;\n')
+
+        edit(view, 'if (!org.telegram.ui.ActionBar.Theme.isCurrentThemeDark()) {',
+             'if (!org.telegram.ui.ActionBar.Theme.isCurrentThemeDark() && !hasColorById) {')
+        edit(music, 'if (light) {\n            leo_edge', 'if (light && !hasColorById) {\n            leo_edge')
+        edit(bar, 'if (!org.telegram.ui.ActionBar.Theme.isCurrentThemeDark()) {',
+             'if (!org.telegram.ui.ActionBar.Theme.isCurrentThemeDark() && !' + colored + ') {')
+        edit(drawable, 'if (!Theme.isCurrentThemeDark()) {\n            leo_edge',
+             'if (!Theme.isCurrentThemeDark() && !' + colored + ') {\n            leo_edge')
+
+        # lines and card icons
+        edit(cell, 'leo_line.setColor(Theme.isCurrentThemeDark() ?', 'leo_line.setColor(Theme.isCurrentThemeDark() || leo_colored ?')
+        swap(cell, 'imageView.setColorFilter(Theme.isCurrentThemeDark() ?', 'imageView.setColorFilter(Theme.isCurrentThemeDark() || leo_colored ?')
+        a = '    private static final Paint leo_line = new Paint();\n'
+        edit(cell, a, '    public static boolean leo_colored;\n    private boolean leo_tinted;\n' + a)
+        a = '        super.dispatchDraw(canvas);\n        if (leo_ios) {\n            leo_drawLine(this, canvas);'
+        edit(cell, a, '''        if (leo_ios && leo_tinted != leo_colored) {
+                    leo_tinted = leo_colored;
+                    leo_tintIcon();
+                }
+        ''' + a)
+
+        # 2. back arrow: dark on a profile without a colour in a light theme
+        edit(page, 'paint.setColor(ColorUtils.blendARGB(Color.WHITE, getThemedColor(Theme.key_windowBackgroundWhiteBlackText), plain));',
+             '''final boolean leo_pale = !Theme.isCurrentThemeDark() && (topView == null || !topView.hasColorById);
+                    final int leo_base = leo_pale ? ColorUtils.blendARGB(Color.BLACK, Color.WHITE, buttonsPhotoProgress) : Color.WHITE;
+                    paint.setColor(ColorUtils.blendARGB(leo_base, getThemedColor(Theme.key_windowBackgroundWhiteBlackText), plain));''')
+        edit(page, 'Theme.multAlpha(0x80000000, 1f - plain));',
+             'Theme.multAlpha(0x80000000, (1f - plain) * (leo_pale ? buttonsPhotoProgress : 1f)));')
+
+        # 3. gift bubbles go round the photo but stay above the name
+        a = '            float scale = lerp(0.5f, 1.0f, enter) * perspective;\n'
+        edit(gifts, a, a + '''            if (''' + ios + ''' && gy > realCY) {
+                        // the lower half of the orbit is pressed flat, smoothly, so it never reaches the name
+                        final float room = Math.max(dp(4), realH / 2f + dp(10) - dp(BUBBLE_RADIUS) * scale * 1.25f);
+                        gy = realCY + room * (float) Math.tanh((gy - realCY) / room);
+                    }
+        ''')
+
+        # 4. info card order: mobile, username, birthday, bio, hours, location, id
+        a = '''                if (actionsView == null && userId != getUserConfig().getClientUserId()) {
+                            notificationsRow'''
+        edit(page, a, '''                if (ProfileHelper.useIosProfileStyle()) {
+                            leo_orderInfoRows();
+                        }
+        ''' + a)
+        a = '    private int getContentColor(int key) {\n'
+        edit(page, a, '''    /** The same places in the list, filled in the wanted order. */
+            private void leo_orderInfoRows() {
+                final int[] rows = {phoneRow, usernameRow, birthdayRow, userInfoRow, bizHoursRow, bizLocationRow,
+                        inu_idRow, inu_regDateRow, inu_restrictionsRow, noteRow};
+                final int[] places = new int[rows.length];
+                int count = 0;
+                for (int row : rows) {
+                    if (row >= 0) places[count++] = row;
+                }
+                java.util.Arrays.sort(places, 0, count);
+                int next = 0;
+                for (int i = 0; i < rows.length; i++) {
+                    if (rows[i] >= 0) rows[i] = places[next++];
+                }
+                phoneRow = rows[0];
+                usernameRow = rows[1];
+                birthdayRow = rows[2];
+                userInfoRow = rows[3];
+                bizHoursRow = rows[4];
+                bizLocationRow = rows[5];
+                inu_idRow = rows[6];
+                inu_regDateRow = rows[7];
+                inu_restrictionsRow = rows[8];
+                noteRow = rows[9];
+            }
+
+        ''' + a)
+        # a line above the rows that now follow the location
+        edit(cell, '|| above.itemView instanceof org.telegram.ui.Business.ProfileHoursCell)) {',
+             '|| above.itemView instanceof org.telegram.ui.Business.ProfileHoursCell\n                || above.itemView instanceof org.telegram.ui.Business.ProfileLocationCell)) {')
+
+        # 5. business hours and location: label on top, like the other rows
+        edit(hours, 'labelText[i].setText(getString(R.string.BusinessHoursProfile));',
+             'labelText[i].setText(' + ios + ' ? getString(R.string.BusinessHoursProfile).toLowerCase() : getString(R.string.BusinessHoursProfile));')
+        a = '                todayTimeTextContainer2 = new LinearLayout(context);\n'
+        edit(hours, a, '''                if (''' + ios + ''') {
+                            ((FrameLayout.LayoutParams) labelText[i].getLayoutParams()).topMargin = dp(9);
+                            ((FrameLayout.LayoutParams) textView.getLayoutParams()).topMargin = dp(28);
+                        }
+
+        ''' + a)
+        a = '        setWillNotDraw(false);\n    }\n\n    @Override\n    protected boolean verifyDrawable'
+        edit(location, a, '''        if (''' + ios + ''') {
+                    removeView(textView2);
+                    addView(textView2, 0);
+                    textView2.setText(LocaleController.getString(R.string.BusinessProfileLocation).toLowerCase());
+                    final LayoutParams label = (LayoutParams) textView2.getLayoutParams();
+                    label.topMargin = dp(9);
+                    label.bottomMargin = 0;
+                    final LayoutParams address = (LayoutParams) textView1.getLayoutParams();
+                    address.topMargin = dp(1);
+                    address.bottomMargin = dp(9);
+                    setMinimumHeight(dp(60));
+                }
+
+        ''' + a)
+        PY
+        python3 "$RUNNER_TEMP/polish.py"
     - name: Compute build info
       id: info
       env:
