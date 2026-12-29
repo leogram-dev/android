@@ -420,6 +420,46 @@ jobs:
         # light mode: nearly white cards, so they stand out from a light page
         edit(page, 'leo_cardPaint.setColor(Theme.multAlpha(leo_tint(0x1C, getBackdropProgress() > 0.5f), alpha));',
              'leo_cardPaint.setColor(Theme.multAlpha(!Theme.isCurrentThemeDark() && contentLight < 0.5f\n                    ? 0xC8FFFFFF : leo_tint(0x1C, getBackdropProgress() > 0.5f), alpha));')
+        # no photo: tint the page with the letter circle's colour
+        a = '        if (!ProfileHelper.useIosProfileStyle() || avatarImage == null) {\n            return 0;\n        }\n'
+        edit(page, a, a + '''        final TLRPC.User leo_user = userId != 0 ? getMessagesController().getUser(userId) : null;
+                final TLRPC.Chat leo_chat = chatId != 0 ? getMessagesController().getChat(chatId) : null;
+                if (leo_user != null && (leo_user.photo == null || leo_user.photo instanceof TLRPC.TL_userProfilePhotoEmpty)) {
+                    final AvatarDrawable letter = new AvatarDrawable();
+                    letter.setInfo(currentAccount, leo_user);
+                    return letter.getColor() | 0xFF000000;
+                }
+                if (userId == 0 && leo_chat != null && (leo_chat.photo == null || leo_chat.photo instanceof TLRPC.TL_chatPhotoEmpty)) {
+                    final AvatarDrawable letter = new AvatarDrawable();
+                    letter.setInfo(currentAccount, leo_chat);
+                    return letter.getColor() | 0xFF000000;
+                }
+        ''')
+        # back arrow and menu buttons: the same clear glass as the action buttons
+        glass = base + 'Components/ProfileButtonsGlass.java'
+        a = '            if (simple < 1f) {\n                // the photo ignores'
+        edit(glass, a, '''            final boolean leo_clear = this == headerSource && desu.inugram.helpers.profile.ProfileHelper.useIosProfileStyle();
+                    if (leo_clear && simple < 1f && photoProgress > 0) {
+                        dimPaint.setColor(Theme.multAlpha(0xFF000000, 0.25f * photoProgress * (1f - simple)));
+                        canvas.drawRect(left, top, right, bottom, dimPaint);
+                    }
+                    if (!leo_clear && simple < 1f) {
+                        // the photo ignores''')
+        a = 'return !(this == headerSource && !GlassEngine.getCurrentGlassSettings().isBlurEnabled) && '
+        edit(glass, a, a + '!(this == headerSource && desu.inugram.helpers.profile.ProfileHelper.useIosProfileStyle()) && ')
+        a = '            return Theme.multAlpha(headerMenuGlassColors.getBackgroundColor(), getHeaderButtonsSimpleFactor());\n'
+        edit(page, a, '''            if (ProfileHelper.useIosProfileStyle()) {
+                        return ColorUtils.blendARGB(Theme.isCurrentThemeDark() ? 0x1EFFFFFF : 0x96FFFFFF,
+                                headerMenuGlassColors.getBackgroundColor(), getHeaderButtonsSimpleFactor());
+                    }
+        ''' + a)
+        for side, colour in (('Top', '0x40FFFFFF'), ('Bottom', '0x28FFFFFF')):
+            a = '        public int getStrokeColor%s() {\n            return ColorUtils.blendARGB(Theme.multAlpha(0x%s' % (side, '20' if side == 'Top' else '14')
+            a2 = a + 'FFFFFF, org.telegram'
+            edit(page, a2, a2.replace('            return ColorUtils', '''            if (ProfileHelper.useIosProfileStyle() && getHeaderButtonsSimpleFactor() == 0f) {
+                        return %s;
+                    }
+                    return ColorUtils''' % colour))
         PY
         python3 "$RUNNER_TEMP/java.py"
         F=$(grep -rl --include=BuildVars.java 'APP_HASH' TMessagesProj/src/main/java)
