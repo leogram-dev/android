@@ -364,6 +364,35 @@ jobs:
         # cards: a lighter shade of the page, or the theme color when the switch is off
         a = '        if (ProfileHelper.useIosProfileStyle()) {\n            leo_cardPaint.setColor'
         edit(page, a, '        if (ProfileHelper.useIosProfileStyle()) {\n            leo_cardPaint.setColor')
+        # white text and icons over the photo tint too
+        edit(page, 'leo_shade(leo_photo, 0.3f)', 'leo_shade(leo_photo, 0.55f)')
+        edit(page, 'leo_shade(leo_photo, 0.55f) : color1', 'leo_shade(leo_photo, 0.7f) : color1')
+        edit(page, 'boolean light = newDesign && topView != null && topView.hasColorById;',
+             'boolean light = newDesign && topView != null && (topView.hasColorById || leo_photoColor() != 0);')
+        edit(page, 'final int middle = ColorUtils.blendARGB(topView.color1, topView.color2, 0.5f);',
+             'final int middle = topView.hasColorById ? ColorUtils.blendARGB(topView.color1, topView.color2, 0.5f)\n                    : leo_shade(leo_photoColor(), 0.62f);')
+        a = '    private int leo_shade(int color, float amount) {\n'
+        edit(page, a, '    private int leo_lastPhoto;\n\n' + a)
+        a = '            int gradientX = getWidth() / 2;\n'
+        edit(page, a, '''            if (leo_photo_changed()) {
+                        post(() -> updateContentLight(true));
+                    }
+
+        ''' + a)
+        a = '    private int leo_shade(int color, float amount) {\n'
+        edit(page, a, '''    private boolean leo_photo_changed() {
+                final int color = leo_photoColor();
+                if (color == leo_lastPhoto) {
+                    return false;
+                }
+                leo_lastPhoto = color;
+                return true;
+            }
+
+        ''' + a)
+        # lines that stay visible on any background
+        edit(cell, 'leo_line.setColor((Theme.getColor(Theme.key_windowBackgroundWhiteGrayText2) & 0x00ffffff) | 0x40000000);',
+             'leo_line.setColor(Theme.isCurrentThemeDark() ? 0x33FFFFFF : 0x26000000);')
         PY
         python3 "$RUNNER_TEMP/java.py"
         F=$(grep -rl --include=BuildVars.java 'APP_HASH' TMessagesProj/src/main/java)
