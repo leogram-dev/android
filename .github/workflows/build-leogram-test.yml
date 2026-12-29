@@ -721,6 +721,17 @@ jobs:
         # the pill's old even rim is replaced by the highlights above
         for old in ['Theme.isCurrentThemeDark() ? 0xF2FFFFFF : 0x2E000000', 'Theme.isCurrentThemeDark() ? 0xB3FFFFFF : 0x2E000000']:
             edit(page, 'return %s;' % old, 'return 0;')
+        # light themes: dark labels and icons on the action buttons, and no dark shade inside them
+        a = '        final int textColor = ColorUtils.blendARGB(Color.BLACK, Color.WHITE, useFilledWhiteIcon);\n'
+        edit(view, a, '        if (inu_iosStyle && !Theme.isCurrentThemeDark() && !hasColorById) {\n            useFilledWhiteIcon = 0f;\n        }\n' + a)
+        edit(view, 'leo_fill.setAlpha((int) (60 * parentExpanded',
+             'leo_fill.setAlpha((int) ((!Theme.isCurrentThemeDark() && !hasColorById ? 0 : 60) * parentExpanded')
+        # Groups pill on profiles: setTabsGlass replaces the pill's glass, so switch the glow on for that one too
+        a = '        background.setPadding(dp(6.666f));\n        scrollSlidingTextTabStrip.setBlurredBackground(background);\n'
+        edit(media, a, '        background.leo_liquid = profileActivity instanceof org.telegram.ui.ProfileActivity\n                && desu.inugram.helpers.profile.ProfileHelper.useIosProfileStyle();\n' + a)
+        # and the same soft shadow as the buttons in light themes
+        a = 'leo_edge.setColor(0x2E000000);\n'
+        edit(drawable, a, a + 'leo_edge.setShadowLayer(org.telegram.messenger.AndroidUtilities.dpf2(4f), 0, org.telegram.messenger.AndroidUtilities.dpf2(1.5f), 0xB0000000);\n')
         PY
         python3 "$RUNNER_TEMP/java.py"
         F=$(grep -rl --include=BuildVars.java 'APP_HASH' TMessagesProj/src/main/java)
