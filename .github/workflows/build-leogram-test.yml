@@ -312,12 +312,6 @@ jobs:
                     return;
                 }
         ''')
-        # background pattern
-        a = '                if (colored > 0f) {\n                    backdrop.draw(canvas, colored);\n                }\n'
-        edit(page, a, a + '''                if (ProfileHelper.useIosProfileStyle()) {
-                            leo_drawPattern(canvas, getMeasuredWidth(), getMeasuredHeight(), colored, transition);
-                        }
-        ''')
         # gift bubbles: always bubbles, a bit bigger
         gifts = base + 'Stars/ProfileGiftsView.java'
         edit(page, 'giftsView.setBubbles(newDesign);', 'giftsView.setBubbles(newDesign || ProfileHelper.useIosProfileStyle());')
@@ -330,6 +324,46 @@ jobs:
                     value = "id";
                 }
         ''')
+        # page tint from the profile color or the photo
+        edit(page, 'private final boolean newDesign = SharedConfig.profileNewDesign;',
+             'private final boolean newDesign = SharedConfig.profileNewDesign || ProfileHelper.useIosProfileStyle();')
+        a = '    private float getBackdropProgress() {\n'
+        edit(page, a, '''    private android.graphics.Bitmap leo_photoBitmap;
+            private int leo_photoColor;
+
+            /** The average colour of the profile photo, 0 while there is none. */
+            private int leo_photoColor() {
+                if (!ProfileHelper.useIosProfileStyle() || avatarImage == null) {
+                    return 0;
+                }
+                try {
+                    final android.graphics.Bitmap bitmap = avatarImage.getImageReceiver().getBitmap();
+                    if (bitmap != null && !bitmap.isRecycled() && bitmap != leo_photoBitmap) {
+                        final android.graphics.Bitmap soft = bitmap.copy(android.graphics.Bitmap.Config.ARGB_8888, false);
+                        final android.graphics.Bitmap dot = android.graphics.Bitmap.createScaledBitmap(soft, 1, 1, true);
+                        leo_photoColor = dot.getPixel(0, 0) | 0xFF000000;
+                        leo_photoBitmap = bitmap;
+                    }
+                } catch (Exception e) {
+                    leo_photoColor = 0;
+                }
+                return leo_photoColor;
+            }
+
+            private int leo_shade(int color, float amount) {
+                return ColorUtils.blendARGB(color, Theme.isCurrentThemeDark() ? 0xFF000000 : 0xFFFFFFFF, amount);
+            }
+
+        ''' + a)
+        a = 'if (backdrop.update(fragmentView.getWidth(), fragmentView.getHeight(), color2, color1, Theme.isCurrentThemeDark())) {'
+        edit(page, a, '''final int leo_photo = hasColorById ? 0 : leo_photoColor();
+                        if (backdrop.update(fragmentView.getWidth(), fragmentView.getHeight(),
+                                leo_photo != 0 ? leo_shade(leo_photo, 0.3f) : color2,
+                                leo_photo != 0 ? leo_shade(leo_photo, 0.55f) : color1, Theme.isCurrentThemeDark())) {''')
+        edit(page, 'hasColorAnimated.set(hasColorById);', 'hasColorAnimated.set(hasColorById || leo_photoColor() != 0);')
+        # cards: a lighter shade of the page, or the theme color when the switch is off
+        a = '        if (ProfileHelper.useIosProfileStyle()) {\n            leo_cardPaint.setColor'
+        edit(page, a, '        if (ProfileHelper.useIosProfileStyle()) {\n            leo_cardPaint.setColor')
         PY
         python3 "$RUNNER_TEMP/java.py"
         F=$(grep -rl --include=BuildVars.java 'APP_HASH' TMessagesProj/src/main/java)
