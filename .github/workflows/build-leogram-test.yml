@@ -393,6 +393,33 @@ jobs:
         # lines that stay visible on any background
         edit(cell, 'leo_line.setColor((Theme.getColor(Theme.key_windowBackgroundWhiteGrayText2) & 0x00ffffff) | 0x40000000);',
              'leo_line.setColor(Theme.isCurrentThemeDark() ? 0x33FFFFFF : 0x26000000);')
+        # iOS style: clear buttons that take the page's colour, not the app theme's
+        view7 = 'TMessagesProj/src/main/java/org/telegram/ui/Components/ProfileActionsView.java'
+        a = '            if (glassFactory != null) {\n                drawGlass(canvas, AndroidUtilities.rectTmp, r,'
+        edit(view7, a, '''            if (inu_iosStyle) {
+                        if (parentExpanded > 0f) {
+                            // a little shade so white icons stay readable over the large photo
+                            leo_fill.setColor(Color.BLACK);
+                            leo_fill.setAlpha((int) (60 * parentExpanded * action.getAlpha() * alphaFraction1));
+                            canvas.drawRoundRect(AndroidUtilities.rectTmp, r, r, leo_fill);
+                        }
+                        leo_drawRim(canvas, AndroidUtilities.rectTmp, r, action.getAlpha() * alphaFraction1);
+                        continue;
+                    }
+        ''' + a)
+        edit(view7, 'leo_fill.setAlpha((int) (28 * alpha));',
+             'leo_fill.setAlpha((int) ((inu_iosStyle && !Theme.isCurrentThemeDark() && !hasColorById ? 150 : 30) * alpha));')
+        a = '        final boolean isButtonColorLight = isButtonColorLight();\n'
+        edit(view7, a, '        final boolean isButtonColorLight = inu_iosStyle ? !Theme.isCurrentThemeDark() && !hasColorById : isButtonColorLight();\n')
+        edit(view7, 'final int iconColor = useMaterialFilledIcon\n', 'final int iconColor = useMaterialFilledIcon && !inu_iosStyle\n')
+        edit(page, 'buttonsGlass.setButtonColor(btnColor, hasColorById);', '''if (ProfileHelper.useIosProfileStyle() && Theme.isCurrentThemeDark()) {
+                            buttonsGlass.setButtonColor(0x1EFFFFFF, true);
+                        } else {
+                            buttonsGlass.setButtonColor(btnColor, hasColorById);
+                        }''')
+        # light mode: nearly white cards, so they stand out from a light page
+        edit(page, 'leo_cardPaint.setColor(Theme.multAlpha(leo_tint(0x1C, getBackdropProgress() > 0.5f), alpha));',
+             'leo_cardPaint.setColor(Theme.multAlpha(!Theme.isCurrentThemeDark() && contentLight < 0.5f\n                    ? 0xC8FFFFFF : leo_tint(0x1C, getBackdropProgress() > 0.5f), alpha));')
         PY
         python3 "$RUNNER_TEMP/java.py"
         F=$(grep -rl --include=BuildVars.java 'APP_HASH' TMessagesProj/src/main/java)
