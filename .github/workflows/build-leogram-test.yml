@@ -51,6 +51,9 @@ jobs:
         edit('src/res/values/strings_inu.xml', '</resources>',
              '    <string name="InuIosProfileStyle">iOS profile style</string>\n'
              '    <string name="InuIosProfileStyleInfo">Round glass buttons on profiles</string>\n</resources>')
+        a = 'fun useProfilePhotoGradientFade(): Boolean = InuConfig.PROFILE_PHOTO_GRADIENT_FADE.value\n'
+        edit('src/fork/helpers/profile/ProfileHelper.kt', a,
+             'fun useProfilePhotoGradientFade(): Boolean = InuConfig.PROFILE_PHOTO_GRADIENT_FADE.value || InuConfig.IOS_PROFILE_STYLE.value\n')
         PY
         python3 "$RUNNER_TEMP/settings.py"
     - name: Configure git identity
@@ -550,6 +553,64 @@ jobs:
             }
 
         ''' + a + '        leo_tintIcon();\n')
+        # light themes only: a soft grey edge with a shadow around the glass buttons
+        def light_edge(path, indent):
+            a = 'canvas.drawRoundRect(leo_rect, radius, radius, leo_rim);\n'
+            edit(path, a, a + indent + '''if (!Theme.isCurrentThemeDark()) {
+            final Paint edge = new Paint(Paint.ANTI_ALIAS_FLAG);
+            edge.setStyle(Paint.Style.STROKE);
+            edge.setStrokeWidth(AndroidUtilities.dpf2(1f));
+            edge.setColor(0x2E000000);
+            edge.setShadowLayer(AndroidUtilities.dpf2(4f), 0, AndroidUtilities.dpf2(1.5f), 0xB0000000);
+            edge.setAlpha((int) (0x2E * LEO_ALPHA));
+            canvas.drawRoundRect(leo_rect, radius, radius, edge);
+        }
+        '''.replace('Paint', 'android.graphics.Paint').replace('android.graphics.android.graphics.', 'android.graphics.')
+              .replace('Theme.', 'org.telegram.ui.ActionBar.Theme.')
+              .replace('AndroidUtilities.', 'org.telegram.messenger.AndroidUtilities.')
+              .replace('LEO_ALPHA', 'alpha'))
+        light_edge(view, '        ')
+        light_edge(bar, '        ')
+
+        # rounder cards, like iOS
+        edit(page, 'topRadius * 1.4f : topRadius', 'topRadius * 1.75f : topRadius')
+        edit(page, 'bottomRadius * 1.4f : bottomRadius', 'bottomRadius * 1.75f : bottomRadius')
+
+        # the media tabs pill (Groups): the same clear glass and rim as the buttons
+        def tabs(anchor, value):
+            edit(page, anchor, '''            if (ProfileHelper.useIosProfileStyle()) {
+                        return %s;
+                    }
+        ''' % value + anchor)
+        tabs('            return Theme.multAlpha(base().getShadowColor(), 1f - getBackdropProgress());\n',
+             'Theme.isCurrentThemeDark() ? 0 : 0x30000000')
+        tabs('            return Theme.multAlpha(base().getBackgroundColor(), 1f - getBackdropProgress());\n',
+             'Theme.isCurrentThemeDark() ? 0x1EFFFFFF : 0xC8FFFFFF')
+        tabs('            return ColorUtils.blendARGB(base().getStrokeColorTop(), 0x20FFFFFF, getBackdropProgress());\n',
+             'Theme.isCurrentThemeDark() ? 0xF2FFFFFF : 0x2E000000')
+        tabs('            return ColorUtils.blendARGB(base().getStrokeColorBottom(), 0x14FFFFFF, getBackdropProgress());\n',
+             'Theme.isCurrentThemeDark() ? 0xB3FFFFFF : 0x2E000000')
+        # cards under the Groups pill: rounded in the one method that draws every card
+        edit(page, 'topRadius * 1.75f : topRadius', 'topRadius : topRadius')
+        edit(page, 'bottomRadius * 1.75f : bottomRadius', 'bottomRadius : bottomRadius')
+        a = '            leo_cardPath.rewind();\n'
+        edit(page, a, '''            if (topRadius > 0) topRadius = Math.max(topRadius * 1.75f, AndroidUtilities.dpf2(28));
+                    if (bottomRadius > 0) bottomRadius = Math.max(bottomRadius * 1.75f, AndroidUtilities.dpf2(28));
+        ''' + a)
+
+        # Groups pill text: white in dark themes, black in light ones
+        a = '    private int getContentColor(int key) {\n'
+        edit(page, a, a + '''        if (ProfileHelper.useIosProfileStyle()) {
+                    final boolean leo_dark = Theme.isCurrentThemeDark();
+                    if (key == Theme.key_glass_tabSelectedText || key == Theme.key_glass_tabSelected
+                            || key == Theme.key_profile_tabSelectedText || key == Theme.key_profile_tabSelectedLine) {
+                        return leo_dark ? 0xFFFFFFFF : 0xFF000000;
+                    }
+                    if (key == Theme.key_glass_tabUnselected || key == Theme.key_profile_tabText) {
+                        return leo_dark ? 0xB3FFFFFF : 0x99000000;
+                    }
+                }
+        ''')
         PY
         python3 "$RUNNER_TEMP/java.py"
         F=$(grep -rl --include=BuildVars.java 'APP_HASH' TMessagesProj/src/main/java)
