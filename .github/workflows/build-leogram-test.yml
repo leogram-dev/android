@@ -1962,6 +1962,88 @@ jobs:
 
             private static int leo_pillSpace() {
         ''')
+        
+        # Message or Search, as on iOS
+        view = base + 'Components/ProfileActionsView.java'
+        src = open(view, encoding='utf-8').read()
+        if not re.search(r'\bKEY_MESSAGE\b', src):
+            sys.exit(f"::error::message key not found: {sorted(set(re.findall(r'KEY_[A-Z_]+', src)))}")
+        edit(view, '    public static final int KEY_MORE = 101;\n',
+             '    public static final int KEY_MORE = 101;\n    public static final int KEY_LEO_SEARCH = 102;\n    public static boolean leo_openedFromChat;\n    private boolean leo_fromChat;\n')
+        edit(view, 'inu_iosStyle = desu.inugram.helpers.profile.ProfileHelper.useIosProfileStyle();',
+             'inu_iosStyle = desu.inugram.helpers.profile.ProfileHelper.useIosProfileStyle();\n        leo_fromChat = leo_openedFromChat;')
+        more = 'R.drawable.leo_profile_more, R.drawable.leo_profile_more, R.drawable.leo_profile_more)'
+        edit(view, more + ';', more + ',\n        LEO_SEARCH(R.string.Search, R.drawable.ic_ab_search, R.drawable.ic_ab_search, R.drawable.ic_ab_search);')
+        edit(view, 'case KEY_MORE:', 'case KEY_LEO_SEARCH:\n                newAction = new Action(ActionButton.LEO_SEARCH);\n                break;\n            case KEY_MORE:')
+        edit(view, 'out.add(getOrCreate(KEY_MORE));', '''if (out.contains(getOrCreate(KEY_MESSAGE))) {
+                        if (out.remove(getOrCreate(KEY_NOTIFICATION))) {
+                            out.add(getOrCreate(KEY_NOTIFICATION));
+                        }
+                        if (leo_fromChat) {
+                            out.remove(getOrCreate(KEY_MESSAGE));
+                            out.add(getOrCreate(KEY_LEO_SEARCH));
+                        }
+                    }
+                    out.add(getOrCreate(KEY_MORE));''')
+        
+        edit(page, '    private static int leo_pillSpace() {\n', '''    private ChatActivity leo_previousChat() {
+                if (userId == 0 || myProfile || getParentLayout() == null) {
+                    return null;
+                }
+                final java.util.List<BaseFragment> stack = getParentLayout().getFragmentStack();
+                final int at = stack.indexOf(this);
+                final int before = at < 0 ? stack.size() - 1 : at - 1;
+                if (before < 0 || !(stack.get(before) instanceof ChatActivity)) {
+                    return null;
+                }
+                final ChatActivity chat = (ChatActivity) stack.get(before);
+                return chat.getDialogId() == userId ? chat : null;
+            }
+        
+            private static int leo_pillSpace() {
+        ''')
+        edit(page, '                    case ProfileActionsView.KEY_GIFT:\n', '''                    case ProfileActionsView.KEY_LEO_SEARCH:
+                                final ChatActivity leo_chatToSearch = leo_previousChat();
+                                if (leo_chatToSearch != null) {
+                                    finishFragment();
+                                    AndroidUtilities.runOnUIThread(() -> leo_chatToSearch.openSearchWithText(""), 400);
+                                }
+                                break;
+                            case ProfileActionsView.KEY_GIFT:
+        ''')
+        s = open(page, encoding='utf-8').read()
+        s, n = re.subn(r'(?m)^([ \t]*)(actionsView = new ProfileActionsView\()',
+                       r'\1ProfileActionsView.leo_openedFromChat = leo_previousChat() != null;\n\1\2', s)
+        if not n:
+            sys.exit('::error::profile buttons constructor not found')
+        open(page, 'w', encoding='utf-8').write(s)
+        
+        # pill midway between last seen and the buttons; its glass and content move together
+        a = 'final float alpha = Utilities.clamp01((currentHeight) / dp(21));\n        final float scale = bounce.getScale(0.02f);\n'
+        edit(music, a, a + '        if (leo_ios) {\n            canvas.translate(0, -AndroidUtilities.dp(4));\n        }\n')
+        
+        # sparkles stay inside the jelly: drawn before the wobble ends, pulled inward and clipped
+        gifts = base + 'Stars/ProfileGiftsView.java'
+        edit(gifts, '    public final class Gift {\n',
+             '    private final android.graphics.Path leo_inside = new android.graphics.Path();\n\n    public final class Gift {\n')
+        edit(gifts, '''            canvas.restore();
+                    particles.process();
+                    particles.draw(canvas, Theme.multAlpha(0xFFFFFFFF, 0.9f), bubbleAlpha);
+        ''', '''            particles.process();
+                    if (desu.inugram.helpers.profile.ProfileHelper.useIosProfileStyle()) {
+                        leo_inside.rewind();
+                        leo_inside.addCircle(0, 0, dp(BUBBLE_RADIUS) * 0.88f, android.graphics.Path.Direction.CW);
+                        canvas.save();
+                        canvas.clipPath(leo_inside);
+                        canvas.scale(0.65f, 0.65f);
+                        particles.draw(canvas, Theme.multAlpha(0xFFFFFFFF, 0.9f), bubbleAlpha);
+                        canvas.restore();
+                        canvas.restore();
+                    } else {
+                        canvas.restore();
+                        particles.draw(canvas, Theme.multAlpha(0xFFFFFFFF, 0.9f), bubbleAlpha);
+                    }
+        ''')
         PY
         python3 "$RUNNER_TEMP/six.py"
     - name: Compute build info
