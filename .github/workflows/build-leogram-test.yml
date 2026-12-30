@@ -57,6 +57,24 @@ jobs:
             '<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" '
             'android:viewportWidth="24" android:viewportHeight="24">\n    <path android:fillColor="#FFFFFFFF" android:pathData="'
             + ''.join(dot % x for x in (3, 10, 17)) + '"/>\n</vector>\n')
+
+        # the app's own font, for plain text that does not pick it up by itself
+        a = '    @JvmStatic\n    fun getEmojiScale(): Float = emojiScale\n'
+        edit('src/fork/helpers/font/FontHelper.kt', a,
+             '    private var leoRegular: Typeface? = null\n\n'
+             '    /** One instance of the chosen font, or null when no custom font is set. */\n'
+             '    @JvmStatic\n'
+             '    fun leoRegular(): Typeface? {\n'
+             '        if (getAppliedMode() !is FontMode.Custom || Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return null\n'
+             '        return leoRegular ?: resolve(400, false).also { leoRegular = it }\n'
+             '    }\n\n' + a)
+        # the "iOS profile style" row: the same plain title as the rows around it
+        cells = 'src/fork/ui/settings/ButtonCellFactory.kt'
+        a = 'import org.telegram.messenger.Emoji\n'
+        edit(cells, a, a + 'import org.telegram.messenger.LocaleController\nimport org.telegram.messenger.R\nimport desu.inugram.helpers.font.FontHelper\n')
+        a = '        cell.setSubtitle(item.subtext)\n'
+        edit(cells, a, a + '        val leoPlain = item.text?.toString()?.startsWith(LocaleController.getString(R.string.InuIosProfileStyle)) == true\n'
+             '        cell.textView.setTypeface(if (leoPlain) null else FontHelper.leoRegular())\n')
         PY
         python3 "$RUNNER_TEMP/settings.py"
     - name: Configure git identity
@@ -1179,15 +1197,6 @@ jobs:
         edit(page, 'Theme.multAlpha(0x80000000, 1f - plain));',
              'Theme.multAlpha(0x80000000, (1f - plain) * (leo_pale ? buttonsPhotoProgress : 1f)));')
 
-        # 3. gift bubbles go round the photo but stay above the name
-        a = '            float scale = lerp(0.5f, 1.0f, enter) * perspective;\n'
-        edit(gifts, a, a + '''            if (''' + ios + ''' && gy > realCY) {
-                        // the lower half of the orbit is pressed flat, smoothly, so it never reaches the name
-                        final float room = Math.max(dp(4), realH / 2f + dp(10) - dp(BUBBLE_RADIUS) * scale * 1.25f);
-                        gy = realCY + room * (float) Math.tanh((gy - realCY) / room);
-                    }
-        ''')
-
         # 4. info card order: mobile, username, birthday, bio, hours, location, id
         a = '''                if (actionsView == null && userId != getUserConfig().getClientUserId()) {
                             notificationsRow'''
@@ -1254,6 +1263,127 @@ jobs:
         ''' + a)
         PY
         python3 "$RUNNER_TEMP/polish.py"
+    - name: Bubble and font changes
+      working-directory: worktree
+      run: |
+        cat > "$RUNNER_TEMP/bubbles.py" <<'PY'
+
+        exec(open(__import__('os').environ['RUNNER_TEMP'] + '/edit.py').read())
+        base = 'TMessagesProj/src/main/java/org/telegram/ui/'
+        page = base + 'ProfileActivity.java'
+        view = base + 'Components/ProfileActionsView.java'
+        music = base + 'Components/ProfileMusicView.java'
+        balance = base + 'Components/ProfileBalanceView.java'
+        gifts = base + 'Stars/ProfileGiftsView.java'
+        bubble = base + 'Stars/GiftBubbleShader.java'
+        shader = 'TMessagesProj/src/main/res/raw/gift_bubble.agsl'
+        ios = 'desu.inugram.helpers.profile.ProfileHelper.useIosProfileStyle()'
+        font = 'desu.inugram.helpers.font.FontHelper.leoRegular()'
+
+        # 1. bubbles pass in front of the name and last seen: their front layer goes on top
+        edit(page, 'avatarContainer2.addView(giftsFrontLayer, avatarContainer2.indexOfChild(avatarGooey) + 1, ',
+             'avatarContainer2.addView(giftsFrontLayer, ProfileHelper.useIosProfileStyle()\n'
+             '                    ? avatarContainer2.getChildCount() : avatarContainer2.indexOfChild(avatarGooey) + 1, ')
+
+        # 2. jelly bubbles: clear middle, soft colour, glossy highlights
+        edit(shader, 'layout(color) uniform half4 edgeColor;\n', 'layout(color) uniform half4 edgeColor;\nuniform float jelly;\n')
+        a = '    float bodyAlpha = mix(0.62, 0.92, smoothstep(0.3, 1.0, rr));\n'
+        edit(shader, a, a + '    bodyAlpha = mix(bodyAlpha, mix(0.22, 0.74, smoothstep(0.3, 1.0, rr)), jelly);\n')
+        a = '    half3 color = min(body + half3(0.32 * rim + spec + reflection), half3(1.0));\n'
+        edit(shader, a, '''    // a long glint at the top left and a bright crescent at the bottom right
+            float2 g = d - float2(-0.36, -0.48);
+            g = float2(0.8 * g.x - 0.6 * g.y, (0.6 * g.x + 0.8 * g.y) * 2.3);
+            float glint = jelly * 0.85 * (1.0 - smoothstep(0.16, 0.34, length(g)));
+            float crescent = jelly * 0.45 * smoothstep(0.58, 0.82, rr) * (1.0 - smoothstep(0.84, 0.96, rr))
+                    * smoothstep(0.55, 1.0, dot(d / max(r, 0.001), float2(0.6, 0.8)));
+            spec += glint + crescent;
+
+        ''' + a)
+        a = '            shader.setColorUniform("edgeColor", edgeColor);\n'
+        edit(bubble, a, a + '            shader.setFloatUniform("jelly", ' + ios + ' ? 1f : 0f);\n')
+
+        # 2b. uneven jelly shapes like the screenshot, each gift with its own
+        edit(shader, 'uniform float jelly;\n', 'uniform float jelly;\nuniform float seed;\nuniform float phase;\n')
+        a = '    float2 d = p / radius;\n'
+        edit(shader, a, a + '''    // a soft rounded square with uneven sides instead of a circle
+            float turn = atan(d.y, d.x) + 0.12 * sin(phase + 2.0 * seed);
+            float shape = 1.0 + 0.035 * cos(4.0 * (turn - seed)) + 0.03 * cos(2.0 * turn - 2.3 * seed)
+                    + 0.012 * cos(3.0 * turn + 1.7 * seed);
+            d /= mix(1.0, shape, jelly);
+            // the wobble: wider then taller, like shaken jelly
+            float squash = 0.06 * jelly * sin(phase + seed);
+            d *= float2(1.0 - squash, 1.0 + squash);
+        ''')
+        edit(bubble, 'float radius, float glow) {', 'float radius, float glow, float seed) {')
+        a = '            shader.setFloatUniform("glow", glow);\n'
+        edit(bubble, a, a + '            shader.setFloatUniform("seed", seed);\n')
+        edit(gifts, 'GiftBubbleShader.createPaint(g.color, g.edgeColor, dp(BUBBLE_RADIUS), dp(BUBBLE_GLOW));',
+             'GiftBubbleShader.createPaint(g.color, g.edgeColor, dp(BUBBLE_RADIUS), dp(BUBBLE_GLOW),\n'
+             '                            Math.floorMod(g.id, 628L) / 100f);')
+        # the wobble moves with time; off with reduced motion
+        a = '    @Nullable\n    public static Paint createPaint('
+        edit(bubble, a, '''    /** One wobble every 2.4 s. */
+            public static void wobble(Paint paint, long time) {
+                if (paint.getShader() instanceof RuntimeShader) {
+                    ((RuntimeShader) paint.getShader()).setFloatUniform("phase", (float) (2 * Math.PI * (time % 2400L) / 2400.0));
+                }
+            }
+
+        ''' + a)
+        a = '                bubblePaint.setAlpha((int) (0xFF * bubbleAlpha));\n'
+        edit(gifts, a, a + '                if (!ProfileHelper.reduceMotion()) {\n'
+             '                    GiftBubbleShader.wobble(bubblePaint, AnimationUtils.currentAnimationTimeMillis());\n'
+             '                }\n')
+
+        # 3. every text on the profile in the app's font
+        a = '        ViewCompat.setOnApplyWindowInsetsListener(fragmentView, this::onApplyWindowInsets);\n'
+        edit(page, a, '''        if (ProfileHelper.useIosProfileStyle()) {
+                    final View leo_root = fragmentView;
+                    leo_root.getViewTreeObserver().addOnPreDrawListener(() -> {
+                        leo_applyFont(leo_root);
+                        return true;
+                    });
+                }
+        ''' + a)
+        a = '    private int getContentColor(int key) {\n'
+        edit(page, a, '''    private static void leo_applyFont(View view) {
+                final Typeface font = desu.inugram.helpers.font.FontHelper.leoRegular();
+                if (font == null) {
+                    return;
+                }
+                if (view instanceof TextView) {
+                    if (leo_needsFont(((TextView) view).getTypeface(), font)) {
+                        ((TextView) view).setTypeface(font);
+                    }
+                } else if (view instanceof AnimatedTextView) {
+                    if (leo_needsFont(((AnimatedTextView) view).getPaint().getTypeface(), font)) {
+                        ((AnimatedTextView) view).setTypeface(font);
+                    }
+                } else if (view instanceof ViewGroup) {
+                    final ViewGroup group = (ViewGroup) view;
+                    for (int i = 0; i < group.getChildCount(); i++) {
+                        leo_applyFont(group.getChildAt(i));
+                    }
+                }
+            }
+
+            /** Bold text already has the app's font; monospace stays as it is. */
+            private static boolean leo_needsFont(Typeface current, Typeface font) {
+                return current == null || current != font && current != AndroidUtilities.bold()
+                        && current != Typeface.MONOSPACE && current.getWeight() < 500;
+            }
+
+        ''' + a)
+        # text that is drawn by hand
+        edit(view, 'inu_iosStyle ? android.graphics.Typeface.DEFAULT : AndroidUtilities.bold())',
+             'inu_iosStyle ? ' + font + ' : AndroidUtilities.bold())')
+        edit(music, 'this.title = new Text(title, 11);', 'this.title = new Text(title, 11, ' + ios + ' ? ' + font + ' : null);')
+        edit(balance, 'label = new Text(getString(R.string.StarsBalance) + ":", 11);',
+             'label = new Text(getString(R.string.StarsBalance) + ":", 11, ' + ios + ' ? ' + font + ' : null);')
+        a = '            textDrawable = new AnimatedTextView.AnimatedTextDrawable();\n'
+        edit(page, a, a + '            if (ProfileHelper.useIosProfileStyle() && ' + font + ' != null) {\n                textDrawable.setTypeface(' + font + ');\n            }\n')
+        PY
+        python3 "$RUNNER_TEMP/bubbles.py"
     - name: Compute build info
       id: info
       env:
