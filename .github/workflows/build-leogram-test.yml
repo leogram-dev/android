@@ -49,7 +49,7 @@ jobs:
         edit('src/fork/ui/settings/schemas/AppearanceSchemas.kt', a,
              '            toggle(InuConfig.IOS_PROFILE_STYLE, R.string.InuIosProfileStyle)\n' + a)
         edit('src/res/values/strings_inu.xml', '</resources>',
-             '    <string name="InuIosProfileStyle">iOS profile style</string>\n'
+             '    <string name="InuIosProfileStyle">iOS profile design</string>\n'
              '    <string name="InuIosProfileStyleInfo">Round glass buttons on profiles</string>\n</resources>')
         edit('src/res/values/strings_inu.xml', '</resources>', '    <string name="InuProfileMore">More</string>\n</resources>')
         dot = 'M%s,12a2,2 0,1 0,4 0a2,2 0,1 0,-4 0z'
@@ -1442,6 +1442,419 @@ jobs:
         edit(page, a, a + '            if (ProfileHelper.useIosProfileStyle() && ' + font + ' != null) {\n                textDrawable.setTypeface(' + font + ');\n            }\n')
         PY
         python3 "$RUNNER_TEMP/bubbles.py"
+    - name: Profile buttons, cards and bubble drag
+      working-directory: worktree
+      run: |
+        cat > "$RUNNER_TEMP/drag.py" <<'PY'
+        exec(open(__import__('os').environ['RUNNER_TEMP'] + '/edit.py').read())
+        base = 'TMessagesProj/src/main/java/org/telegram/ui/'
+        page = base + 'ProfileActivity.java'
+        view = base + 'Components/ProfileActionsView.java'
+        music = base + 'Components/ProfileMusicView.java'
+        balance = base + 'Components/ProfileBalanceView.java'
+        gifts = base + 'Stars/ProfileGiftsView.java'
+        ios = 'desu.inugram.helpers.profile.ProfileHelper.useIosProfileStyle()'
+
+        # 1. video call button next to call, no longer in the menu
+        edit(view, '''                if (inu_iosStyle) {
+                            insertIfNotAvailable(out, KEY_GIFT, KEY_CALL);
+        ''', '''                if (inu_iosStyle) {
+                            insertIfAvailable(out, KEY_VIDEO);
+                            insertIfNotAvailable(out, KEY_GIFT, KEY_CALL);
+        ''')
+        edit(page, '''                    if (leo_more && videoCallItemVisible) {
+                                otherItem.addSubItem(video_call_item, R.drawable.profile_video, LocaleController.getString(R.string.VideoCall));
+                            }
+        ''', '')
+
+        # 2. "Edit" at the top right for saved contacts
+        edit(page, '    private ActionBarMenuItem videoCallItem;\n', '''    private ActionBarMenuItem videoCallItem;
+            private ActionBarMenuItem leo_editContactItem;
+            private boolean leo_editContact;
+            private final static int leo_balance_item = 991001;
+        ''')
+        edit(page, '        otherItem = menu.addItem(10, R.drawable.ic_ab_other, resourcesProvider);\n',
+             '''        otherItem = menu.addItem(10, R.drawable.ic_ab_other, resourcesProvider);
+                leo_editContactItem = null;
+                if (ProfileHelper.useIosProfileStyle() && userId != 0 && !myProfile) {
+                    leo_editContactItem = menu.addItem(edit_contact, (CharSequence) LocaleController.getString(R.string.Edit));
+                    leo_editContactItem.setVisibility(View.GONE);
+                }
+        ''')
+        edit(page, '        editItemVisible = false;\n        callItemVisible = false;\n',
+             '        leo_editContact = false;\n        editItemVisible = false;\n        callItemVisible = false;\n')
+        edit(page, '                    otherItem.addSubItem(edit_contact, R.drawable.msg_edit, LocaleController.getString(R.string.EditContact));\n',
+             '''                    if (leo_more && leo_editContactItem != null) {
+                                leo_editContact = true;
+                            } else {
+                                otherItem.addSubItem(edit_contact, R.drawable.msg_edit, LocaleController.getString(R.string.EditContact));
+                            }
+        ''')
+        edit(page, '        setHeaderItemShown(editItem, profile && editItemVisible, animated);\n',
+             '''        setHeaderItemShown(editItem, profile && editItemVisible, animated);
+                setHeaderItemShown(leo_editContactItem, profile && leo_editContact, animated);
+        ''')
+
+        # 3. dark and night themes: the cards are a darker see-through shade of the background
+        edit(page, '''                    ? 0xC8FFFFFF : leo_tint(0x1C, getBackdropProgress() > 0.5f), alpha));
+        ''', '''                    ? 0xC8FFFFFF : Theme.isCurrentThemeDark() && topView != null && (topView.hasColorById || leo_photoColor() != 0)
+                            ? 0x38000000 : leo_tint(0x1C, getBackdropProgress() > 0.5f), alpha));
+        ''')
+
+        # 4. the balance: no pill, a line in the menu that opens the same card
+        edit(page, '&& (imageUpdater == null || myProfile) && !desu.inugram.InuConfig.HIDE_PROFILE_BALANCE.getValue();\n',
+             '&& (imageUpdater == null || myProfile) && !desu.inugram.InuConfig.HIDE_PROFILE_BALANCE.getValue()\n'
+             '                && !ProfileHelper.useIosProfileStyle();\n')
+        edit(page, '            musicView.setTrailingView(balanceView);\n', '''            musicView.setTrailingView(balanceView);
+                    if (ProfileHelper.useIosProfileStyle()) {
+                        balanceView.setVisibility(View.GONE);
+                    }
+        ''')
+        edit(page, '        ProfileHelper.addMenuItems(this, otherItem, currentAccount, getDialogId(), getResourceProvider());\n',
+             '''        if (ProfileHelper.useIosProfileStyle() && balanceView != null && userId != 0 && userInfo != null && userInfo.wallet_card != null
+                        && (imageUpdater == null || myProfile) && !desu.inugram.InuConfig.HIDE_PROFILE_BALANCE.getValue()) {
+                    otherItem.addSubItem(leo_balance_item, R.drawable.profile_balance_gram,
+                            LocaleController.getString(R.string.StarsBalance) + ": " + ProfileBalanceView.leo_format(userInfo.wallet_card.balance));
+                }
+                ProfileHelper.addMenuItems(this, otherItem, currentAccount, getDialogId(), getResourceProvider());
+        ''')
+        edit(page, '                } else if (id == edit_contact) {\n', '''                } else if (id == leo_balance_item) {
+                            if (userInfo != null && userInfo.wallet_card != null && balanceView != null && getParentActivity() != null) {
+                                showDialog(new ProfileWalletCardDialog(ProfileActivity.this, balanceView,
+                                        getMessagesController().getUser(userId), userInfo.wallet_card));
+                            }
+                        } else if (id == edit_contact) {
+        ''')
+        edit(balance, '    public void setBalance(long nanograms) {\n', '''    public static String leo_format(long nanograms) {
+                return new DecimalFormat("#,##0.##", new DecimalFormatSymbols(Locale.US))
+                        .format(new BigDecimal(GramWallet.formatGramsBalance(nanograms, false)));
+            }
+
+            public void setBalance(long nanograms) {
+        ''')
+        # the card comes out of the middle of the screen when the pill isn't there
+        edit(music, '''        bounds.set(rect);
+                bounds.offset(location[0], location[1]);
+        ''', '''        bounds.set(rect);
+                bounds.offset(location[0], location[1]);
+                if (getVisibility() != VISIBLE) {
+                    final float cx = AndroidUtilities.displaySize.x / 2f;
+                    final float top = AndroidUtilities.displaySize.y * 0.3f;
+                    bounds.set(cx - dp(55), top, cx + dp(55), top + dp(24));
+                }
+        ''')
+
+        # 4b. a bigger music pill
+        edit(music, '    private Text author, title;\n', '''    private final boolean leo_big = ''' + ios + ''';
+            private Text author, title;
+        ''')
+        edit(music, '                dp(37),\n', '                dp(leo_big ? 50 : 37),\n')
+        edit(music, 'this.author = new Text(author, 11, ', 'this.author = new Text(author, leo_big ? 14 : 11, ')
+        edit(music, 'this.title = new Text(title, 11, ', 'this.title = new Text(title, leo_big ? 14 : 11, ')
+        edit(music, 'final float textWidth = Math.max(0, maxWidth - dp(16) - dp(16.6f) - dp(8));',
+             'final float textWidth = Math.max(0, maxWidth - dp(leo_big ? 28 : 16) - dp(leo_big ? 22 : 16.6f) - dp(8));')
+        edit(music, 'return dp(16.6f) + this.author.getWidth()', 'return dp(leo_big ? 22 : 16.6f) + this.author.getWidth()')
+        edit(music, 'final int iconSz = dp(13);', 'final int iconSz = dp(leo_big ? 16 : 13);')
+        edit(music, 'canvas.translate(dp(16.6f), 0);', 'canvas.translate(dp(leo_big ? 22 : 16.6f), 0);')
+        edit(music, 'return dp(16) + getContentWidth(maxWidth);', 'return dp(leo_big ? 28 : 16) + getContentWidth(maxWidth);')
+        edit(music, 'dp(10) + dp(17) * alpha);', 'dp(10) + dp(leo_big ? 30 : 17) * alpha);')
+        edit(music, 'canvas.translate(rect.left + dp(8), 0);', 'canvas.translate(rect.left + dp(leo_big ? 14 : 8), 0);')
+        edit(page, '(withPills && (hasMusic || hasBalance) ? 25 : 0)', '(withPills && (hasMusic || hasBalance) ? leo_pillSpace() : 0)')
+        edit(page, 'dp(inu_materialProfileActions && (hasMusic || hasBalance) ? 25 : 0)', 'dp(inu_materialProfileActions && (hasMusic || hasBalance) ? leo_pillSpace() : 0)')
+        edit(page, 'dp(!inu_materialProfileActions && (hasMusic || hasBalance) ? 25 : 0)', 'dp(!inu_materialProfileActions && (hasMusic || hasBalance) ? leo_pillSpace() : 0)')
+        edit(page, '    private int getHeaderExtraHeight() {\n', '''    private static int leo_pillSpace() {
+                return ProfileHelper.useIosProfileStyle() ? 38 : 25;
+            }
+
+            private int getHeaderExtraHeight() {
+        ''')
+
+        # 5. gift bubbles: pop on tap, hold and drag them like jelly
+        edit(page, '''                if (giftsView != null) {
+                            // a horizontal swipe round the avatar turns the gifts''', '''                if (giftsView != null && ProfileHelper.useIosProfileStyle()) {
+                            // a finger on a bubble takes it: the touch is the bubble's from the start
+                            getGiftsViewOffset(giftsOffset);
+                            final float leo_top = (actionBar.getOccupyStatusBar() ? AndroidUtilities.statusBarHeight : 0) + ActionBar.getCurrentActionBarHeight();
+                            final boolean leo_header = ev.getY() < leo_top && (ev.getX() < dp(72) || ev.getX() > getWidth() - dp(96));
+                            if (giftsView.leo_onDragTouchEvent(ev, ev.getX() - giftsOffset[0], ev.getY() - giftsOffset[1], this, getParentActivity(), leo_header)) {
+                                return true;
+                            }
+                        }
+                        if (giftsView != null) {
+                            // a horizontal swipe round the avatar turns the gifts''')
+        edit(page, '    public void onPause() {\n', '''    public void onPause() {
+                if (giftsView != null) {
+                    giftsView.leo_endDrag();
+                }
+        ''')
+        edit(gifts, '            if (gift.bubbleDepth >= 0 == front) {\n', '''            if (leo_held != null && leo_held.id == gift.id) continue;
+                    if (gift.bubbleDepth >= 0 == front) {
+        ''')
+        edit(gifts, '    private Gift pressedGift;\n', r'''    /* A bubble in the finger: it pops big, goes where the finger goes, stretches like jelly and springs back */
+            private Gift leo_held;
+            private LeoDragView leo_drag;
+            private boolean leo_tracking;
+
+            public boolean leo_onDragTouchEvent(MotionEvent e, float x, float y, android.view.ViewGroup host, android.app.Activity activity, boolean header) {
+                final int action = e.getActionMasked();
+                if (action == MotionEvent.ACTION_DOWN) {
+                    leo_tracking = false;
+                    if (header || !bubbles || !active || !bubblesVisible || getVisibility() != VISIBLE || getAlpha() < 1f
+                            || expandProgress > 0f || collapseProgress < 1f || y > expandY) {
+                        return false;
+                    }
+                    final Gift hit = getGiftUnder(x, y);
+                    if (hit == null) return false;
+                    leo_endDrag();
+                    leo_tracking = true;
+                    if (host.getParent() != null) {
+                        host.getParent().requestDisallowInterceptTouchEvent(true);
+                    }
+                    leo_drag = new LeoDragView(getContext(), hit, host, activity, e.getX(), e.getY());
+                    leo_drag.start();
+                    return true;
+                }
+                if (!leo_tracking) return false;
+                if (leo_drag != null) {
+                    if (action == MotionEvent.ACTION_MOVE) {
+                        leo_drag.move(e.getX(), e.getY());
+                    } else if (action == MotionEvent.ACTION_UP) {
+                        leo_drag.release(e.getEventTime() - e.getDownTime() < 220);
+                    } else if (action == MotionEvent.ACTION_CANCEL) {
+                        leo_drag.release(false);
+                    }
+                }
+                if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                    leo_tracking = false;
+                }
+                return true;
+            }
+
+            public void leo_endDrag() {
+                if (leo_drag != null) {
+                    final LeoDragView view = leo_drag;
+                    leo_drag = null;
+                    view.finished = true;
+                    AndroidUtilities.removeFromParent(view);
+                }
+                leo_held = null;
+                leo_tracking = false;
+                invalidate();
+            }
+
+            private class LeoDragView extends View {
+                private final Gift gift;
+                private final android.view.ViewGroup host;
+                private final android.app.Activity activity;
+                private final int slop;
+                private final float downX, downY;
+                private float fingerX, fingerY, grabDX, grabDY;
+                private float x, y, vx, vy;
+                private float size, sizeSpeed;
+                // the stretch: its amount along the angle, as a spring so that it wobbles when the finger stops
+                private float sx, sy, svx, svy;
+                private boolean released, tapped, dragged, finished;
+                private long releaseTime, lastTime;
+                private android.graphics.Bitmap under;
+                private final int[] hostPlace = new int[2];
+                private final int[] giftsPlace = new int[2];
+                private final android.graphics.Path clip = new android.graphics.Path();
+                private final Matrix deform = new Matrix();
+                private final Paint underPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+
+                LeoDragView(android.content.Context context, Gift gift, android.view.ViewGroup host, android.app.Activity activity, float fx, float fy) {
+                    super(context);
+                    this.gift = gift;
+                    this.host = host;
+                    this.activity = activity;
+                    slop = ViewConfiguration.get(context).getScaledTouchSlop();
+                    downX = fingerX = fx;
+                    downY = fingerY = fy;
+                    host.getLocationInWindow(hostPlace);
+                    ProfileGiftsView.this.getLocationInWindow(giftsPlace);
+                    x = gift.bubbleX + giftsPlace[0] - hostPlace[0];
+                    y = gift.bubbleY + giftsPlace[1] - hostPlace[1];
+                    grabDX = x - fx;
+                    grabDY = y - fy;
+                    size = gift.bubbleScale * 1.25f;
+                }
+
+                void start() {
+                    // the bubble leaves its orbit for a moment, so that the picture for the lens is without it
+                    leo_held = gift;
+                    ProfileGiftsView.this.invalidate();
+                    postDelayed(this::capture, 34);
+                }
+
+                private void capture() {
+                    if (finished) return;
+                    final android.view.Window window = activity == null ? null : activity.getWindow();
+                    if (window != null && host.getWidth() > 0 && host.getHeight() > 0) {
+                        try {
+                            final android.graphics.Bitmap bitmap = android.graphics.Bitmap.createBitmap(host.getWidth(), host.getHeight(), android.graphics.Bitmap.Config.ARGB_8888);
+                            host.getLocationInWindow(hostPlace);
+                            final android.graphics.Rect area = new android.graphics.Rect(hostPlace[0], hostPlace[1],
+                                    hostPlace[0] + host.getWidth(), hostPlace[1] + host.getHeight());
+                            android.view.PixelCopy.request(window, area, bitmap, result -> {
+                                if (finished) return;
+                                if (result == android.view.PixelCopy.SUCCESS) {
+                                    under = bitmap;
+                                }
+                                attach();
+                            }, new android.os.Handler(android.os.Looper.getMainLooper()));
+                            return;
+                        } catch (Exception ignore) {
+                        }
+                    }
+                    attach();
+                }
+
+                private void attach() {
+                    if (finished || getParent() != null) return;
+                    host.addView(this, new android.view.ViewGroup.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT));
+                    // the host's own layout may not place a late child
+                    measure(MeasureSpec.makeMeasureSpec(host.getWidth(), MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(host.getHeight(), MeasureSpec.EXACTLY));
+                    layout(0, 0, host.getWidth(), host.getHeight());
+                    invalidate();
+                }
+
+                void move(float fx, float fy) {
+                    fingerX = fx;
+                    fingerY = fy;
+                    if (!dragged && Math.hypot(fx - downX, fy - downY) > slop) {
+                        dragged = true;
+                        performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+                    }
+                }
+
+                void release(boolean quick) {
+                    released = true;
+                    tapped = quick && !dragged;
+                    releaseTime = AnimationUtils.currentAnimationTimeMillis();
+                    if (tapped) {
+                        // a tap: it pops big for a moment, then the gift opens
+                        ProfileGiftsView.this.postDelayed(() -> onGiftClick(gift), 230);
+                    }
+                    invalidate();
+                }
+
+                private void step(float dt) {
+                    final long now = AnimationUtils.currentAnimationTimeMillis();
+                    final boolean popping = tapped && now - releaseTime < 140;
+                    final boolean back = released && !popping;
+                    host.getLocationInWindow(hostPlace);
+                    ProfileGiftsView.this.getLocationInWindow(giftsPlace);
+                    final float homeX = gift.bubbleX + giftsPlace[0] - hostPlace[0];
+                    final float homeY = gift.bubbleY + giftsPlace[1] - hostPlace[1];
+                    if (!released) {
+                        grabDX *= (float) Math.exp(-dt * 8f);
+                        grabDY *= (float) Math.exp(-dt * 8f);
+                    }
+                    final float tx = back || tapped ? homeX : fingerX + grabDX;
+                    final float ty = back || tapped ? homeY : fingerY + grabDY;
+                    final float big = gift.bubbleScale * 1.25f;
+                    final float target = back ? big : big * (tapped ? 2.1f : 2.4f);
+                    vx += ((tx - x) * 420f - vx * 30f) * dt;
+                    vy += ((ty - y) * 420f - vy * 30f) * dt;
+                    x += vx * dt;
+                    y += vy * dt;
+                    sizeSpeed += ((target - size) * 380f - sizeSpeed * 24f) * dt;
+                    size += sizeSpeed * dt;
+
+                    float wantX = 0, wantY = 0;
+                    final float speed = (float) Math.hypot(vx, vy);
+                    if (speed > 1f && !ProfileHelper.reduceMotion()) {
+                        final float amount = Math.min(0.55f, speed / dp(1500));
+                        final double twice = 2 * Math.atan2(vy, vx);
+                        wantX = amount * (float) Math.cos(twice);
+                        wantY = amount * (float) Math.sin(twice);
+                    }
+                    svx += ((wantX - sx) * 260f - svx * 11f) * dt;
+                    svy += ((wantY - sy) * 260f - svy * 11f) * dt;
+                    sx += svx * dt;
+                    sy += svy * dt;
+                }
+
+                @Override
+                protected void onDraw(@NonNull Canvas canvas) {
+                    if (finished) return;
+                    final long now = AnimationUtils.currentAnimationTimeMillis();
+                    float left = lastTime == 0 ? 0.016f : Math.min(0.05f, (now - lastTime) / 1000f);
+                    lastTime = now;
+                    while (left > 0f) {
+                        final float dt = Math.min(left, 0.008f);
+                        step(dt);
+                        left -= dt;
+                    }
+
+                    final float stretch = Math.min(0.6f, (float) Math.hypot(sx, sy));
+                    final float angle = (float) Math.toDegrees(Math.atan2(sy, sx) / 2.0);
+                    deform.reset();
+                    deform.postRotate(-angle);
+                    deform.postScale(1f + stretch, 1f / (1f + stretch * 0.6f));
+                    deform.postRotate(angle);
+                    final float radius = dp(BUBBLE_RADIUS) * size;
+
+                    // the lens: what's under the bubble, larger
+                    if (under != null) {
+                        clip.rewind();
+                        clip.addCircle(0, 0, radius, android.graphics.Path.Direction.CW);
+                        clip.transform(deform);
+                        clip.offset(x, y);
+                        canvas.save();
+                        canvas.clipPath(clip);
+                        canvas.translate(x, y);
+                        canvas.concat(deform);
+                        canvas.scale(1.28f, 1.28f);
+                        canvas.translate(-x, -y);
+                        canvas.drawBitmap(under, 0, 0, underPaint);
+                        canvas.restore();
+                    }
+
+                    canvas.save();
+                    canvas.translate(x, y);
+                    canvas.concat(deform);
+                    canvas.scale(size, size);
+                    if (gift.bubblePaint != null && canvas.isHardwareAccelerated()) {
+                        gift.bubblePaint.setAlpha(0xFF);
+                        canvas.drawCircle(0, 0, dp(BUBBLE_RADIUS) + dp(BUBBLE_GLOW), gift.bubblePaint);
+                    } else if (gift.gradientPaint != null) {
+                        gift.gradientPaint.setAlpha(0xFF);
+                        canvas.drawCircle(0, 0, dp(BUBBLE_RADIUS) + dp(BUBBLE_GLOW), gift.gradientPaint);
+                    }
+                    canvas.restore();
+
+                    if (gift.emojiDrawable != null) {
+                        canvas.save();
+                        canvas.translate(x, y);
+                        canvas.scale(size * (1f + stretch * 0.12f * (float) Math.cos(Math.toRadians(2 * angle))),
+                                size * (1f - stretch * 0.12f * (float) Math.cos(Math.toRadians(2 * angle))));
+                        final int sz = dp(BUBBLE_GIFT);
+                        gift.emojiDrawable.setBounds(-sz / 2, -sz / 2, sz / 2, sz / 2);
+                        gift.emojiDrawable.setAlpha(0xFF);
+                        gift.emojiDrawable.draw(canvas);
+                        canvas.restore();
+                    }
+
+                    final boolean home = released && now - releaseTime > (tapped ? 380 : 220)
+                            && Math.abs(size - gift.bubbleScale * 1.25f) < 0.05f
+                            && Math.hypot(gift.bubbleX + giftsPlace[0] - hostPlace[0] - x, gift.bubbleY + giftsPlace[1] - hostPlace[1] - y) < dp(6);
+                    if (home || released && now - releaseTime > 1400) {
+                        post(() -> {
+                            if (leo_drag == this) {
+                                leo_endDrag();
+                            }
+                        });
+                        return;
+                    }
+                    postInvalidateOnAnimation();
+                }
+            }
+
+            private Gift pressedGift;
+        ''')
+        PY
+        python3 "$RUNNER_TEMP/drag.py"
     - name: Compute build info
       id: info
       env:
