@@ -2056,7 +2056,7 @@ jobs:
             if not re.search(pattern, open(path, encoding='utf-8').read()):
                 sys.exit(f'::error::{path}: missing {pattern}')
         need(bar_dir + 'ActionBarMenuItem.java', r'public [\w.]+ getPopupLayout\(\)')
-        back = 'setBackScaleY(1f);' if 'public void setBackScaleY(' in open(bar_dir + 'ActionBarPopupWindow.java', encoding='utf-8').read() else 'invalidate();'
+        back = 'invalidate();\n        if (menuView instanceof org.telegram.ui.ActionBar.ActionBarPopupWindow.ActionBarPopupWindowLayout) {\n            ((org.telegram.ui.ActionBar.ActionBarPopupWindow.ActionBarPopupWindowLayout) menuView).setBackScaleY(1f);\n        }' if 'public void setBackScaleY(' in open(bar_dir + 'ActionBarPopupWindow.java', encoding='utf-8').read() else 'invalidate();'
         
         src = open(page, encoding='utf-8').read()
         rating = re.search(r'(?m)^\s*(?:private|public|protected)?\s*(?:final\s+)?[\w.]*Rating[\w]*View\s+(\w+)\s*[;=]', src)
