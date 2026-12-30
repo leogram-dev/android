@@ -2056,22 +2056,20 @@ jobs:
             if not re.search(pattern, open(path, encoding='utf-8').read()):
                 sys.exit(f'::error::{path}: missing {pattern}')
         need(bar_dir + 'ActionBarMenuItem.java', r'public [\w.]+ getPopupLayout\(\)')
-        need(bar_dir + 'ActionBarMenuSubItem.java', r'public void setColors\(int')
-        need(bar_dir + 'ActionBarMenuSubItem.java', r'public [\w.]+ getTextView\(\)')
         back = 'setBackScaleY(1f);' if 'public void setBackScaleY(' in open(bar_dir + 'ActionBarPopupWindow.java', encoding='utf-8').read() else 'invalidate();'
         
         src = open(page, encoding='utf-8').read()
         rating = re.search(r'(?m)^\s*(?:private|public|protected)?\s*(?:final\s+)?[\w.]*Rating[\w]*View\s+(\w+)\s*[;=]', src)
-        if not rating:
-            sys.exit(f"::error::rating badge not found: {[l.strip() for l in src.splitlines() if 'ating' in l][:25]}")
-        rating = rating.group(1)
-        print('rating view:', rating)
-        src, n = re.subn(r'(?m)^([ \t]*[\w \t]*\b(?:int|float) getRatingViewTranslationXOffset\(\)\s*\{\n)',
-                         r'\1        if (ProfileHelper.useIosProfileStyle()) {\n            return 0;\n        }\n', src)
-        if not n:
-            sys.exit('::error::rating offset method not found')
-        open(page, 'w', encoding='utf-8').write(src)
-        
+        if rating:
+            rating = rating.group(1)
+            src, n = re.subn(r'(?m)^([ \t]*[\w \t]*\b(?:int|float) getRatingViewTranslationXOffset\(\)\s*\{\n)',
+                             r'\1        if (ProfileHelper.useIosProfileStyle()) {\n            return 0;\n        }\n', src)
+            print('rating view:', rating, 'offset patched:', n)
+            open(page, 'w', encoding='utf-8').write(src)
+        else:
+            print(f"::warning::rating badge not found, left in place: {[l.strip() for l in src.splitlines() if 'ating' in l][:25]}")
+            rating = '((View) null)'
+
         edit(page, 'otherItem.inu_toggleSubMenuFrom(actionsView);', 'otherItem.inu_toggleSubMenuFrom(actionsView);\n                            leo_styleMenu();')
         edit(page, '        leo_editContactItem = null;\n', """        leo_ratingItem = null;
                 if (ProfileHelper.useIosProfileStyle() && userId != 0) {
@@ -2224,21 +2222,31 @@ jobs:
             }
         
             private void leo_colorMenu(View view, int color) {
-                if (view instanceof org.telegram.ui.ActionBar.ActionBarMenuSubItem) {
-                    final org.telegram.ui.ActionBar.ActionBarMenuSubItem row = (org.telegram.ui.ActionBar.ActionBarMenuSubItem) view;
-                    final int now = row.getTextView().getCurrentTextColor();
-                    // red rows such as Report stay red
-                    if (!(Color.red(now) > 150 && Color.green(now) < 110 && Color.blue(now) < 110)) {
-                        row.setColors(color, color);
-                    }
-                } else if (view instanceof android.view.ViewGroup) {
+                if (view instanceof TextView) {
+                    ((TextView) view).setTextColor(color);
+                } else if (view instanceof android.widget.ImageView) {
+                    ((android.widget.ImageView) view).setColorFilter(color, android.graphics.PorterDuff.Mode.SRC_IN);
+                } else if (view instanceof android.view.ViewGroup && !leo_isRed((android.view.ViewGroup) view)) {
                     final android.view.ViewGroup group = (android.view.ViewGroup) view;
                     for (int i = 0; i < group.getChildCount(); i++) {
                         leo_colorMenu(group.getChildAt(i), color);
                     }
                 }
             }
-        
+
+            /** Red rows such as Report stay red. */
+            private static boolean leo_isRed(android.view.ViewGroup row) {
+                for (int i = 0; i < row.getChildCount(); i++) {
+                    if (row.getChildAt(i) instanceof TextView) {
+                        final int now = ((TextView) row.getChildAt(i)).getCurrentTextColor();
+                        if (Color.red(now) > 150 && Color.green(now) < 110 && Color.blue(now) < 110) {
+                            return true;
+                        }
+                    }
+                }
+                return false;
+            }
+
         """.replace('RATING', rating).replace('BACK', back)
         edit(page, '    private static int leo_pillSpace() {\n', methods + '    private static int leo_pillSpace() {\n')
         PY
