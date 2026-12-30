@@ -1867,38 +1867,28 @@ jobs:
         page = base + 'ProfileActivity.java'
         music = base + 'Components/ProfileMusicView.java'
 
-        # 1 and 2. "Edit": a wider capsule, on channels and groups too (text and font unchanged)
+        # the exact drawable of the group and channel pencil, so icon packs change both
+        found = re.search(r'\beditItem = menu\.addItem\(\s*\w+\s*,\s*(R\.drawable\.\w+)', open(page, encoding='utf-8').read())
+        if not found:
+            lines = [l.strip() for l in open(page, encoding='utf-8') if 'editItem = ' in l]
+            sys.exit(f'::error::group pencil icon not found: {lines}')
+        print('pencil icon:', found.group(1))
+
+        # 1 and 2. saved contacts get the round pencil button; channels and groups keep the app's own
+        edit(page, 'menu.addItem(edit_contact, (CharSequence) LocaleController.getString(R.string.Edit));',
+             f'menu.addItem(edit_contact, {found.group(1)}, resourcesProvider);')
         edit(page, '    private boolean leo_editContact;\n', '''    private boolean leo_editContact;
-            private ActionBarMenuItem leo_editChatItem;
             private boolean leo_balanceAdded;
             private android.view.View leo_tintedStatus;
             private int leo_statusTint;
-            private final static int leo_edit_chat_item = 991002;
         ''')
-        edit(page, '''            leo_editContactItem.setVisibility(View.GONE);
-                }
-        ''', '''            leo_editContactItem.setVisibility(View.GONE);
-                    leo_capsule(leo_editContactItem);
-                }
-                leo_editChatItem = null;
-                if (ProfileHelper.useIosProfileStyle() && chatId != 0) {
-                    leo_editChatItem = menu.addItem(leo_edit_chat_item, (CharSequence) LocaleController.getString(R.string.Edit));
-                    leo_editChatItem.setVisibility(View.GONE);
-                    leo_capsule(leo_editChatItem);
-                }
-        ''')
-        edit(page, '        setHeaderItemShown(editItem, profile && editItemVisible, animated);\n',
-             '        setHeaderItemShown(editItem, profile && editItemVisible && leo_editChatItem == null, animated);\n'
-             '        setHeaderItemShown(leo_editChatItem, profile && editItemVisible, animated);\n')
-        edit(page, '} else if (id == leo_balance_item) {', '''} else if (id == leo_edit_chat_item) {
-                            if (editItem != null) {
-                                editItem.performClick();
-                            }
-                        } else if (id == leo_balance_item) {''')
 
         # 3. music pill about 10% thinner
         edit(music, 'dp(10) + dp(leo_big ? 30 : 17) * alpha);', 'dp(10) + dp(leo_big ? 26 : 17) * alpha);')
         edit(page, 'return ProfileHelper.useIosProfileStyle() ? 38 : 25;', 'return ProfileHelper.useIosProfileStyle() ? 34 : 25;')
+
+        edit(music, 'canvas.translate(rect.left + dp(leo_big ? 14 : 8), 0);',
+             'canvas.translate(rect.left + dp(leo_big ? 14 : 8), leo_big ? -AndroidUtilities.dpf2(1.5f) : 0);')
 
         # 4. name and last seen about 12% bigger
         edit(page, 'useIosProfileStyle() ? 21 : desu', 'useIosProfileStyle() ? 23.5f : desu')
@@ -1926,19 +1916,13 @@ jobs:
         open(page, 'w', encoding='utf-8').write(s)
         edit(page, '        leo_editContact = false;\n', '        leo_editContact = false;\n        leo_balanceAdded = false;\n')
 
-        edit(page, '    private static int leo_pillSpace() {\n', '''    private void leo_capsule(ActionBarMenuItem item) {
-                final android.view.ViewGroup.LayoutParams lp = item.getLayoutParams();
-                lp.width = AndroidUtilities.dp(68);
-                item.setLayoutParams(lp);
-            }
-
-            private void leo_tintStatus(android.view.View status) {
+        edit(page, '    private static int leo_pillSpace() {\n', '''    private void leo_tintStatus(android.view.View status) {
                 int tint = 0;
-                if (topView != null && !isPulledDown) {
+                if (topView != null) {
                     final int background = topView.hasColorById
                             ? ColorUtils.blendARGB(topView.color1, topView.color2, 0.5f) : leo_photoColor();
                     if (background != 0) {
-                        tint = ColorUtils.blendARGB(background | 0xFF000000, 0xFFFFFFFF, 0.62f);
+                        tint = ColorUtils.blendARGB(background | 0xFF000000, 0xFFFFFFFF, isPulledDown ? 0.7f : 0.62f);
                     }
                 }
                 if (tint == leo_statusTint) {
