@@ -1857,6 +1857,129 @@ jobs:
         ''')
         PY
         python3 "$RUNNER_TEMP/drag.py"
+    - name: Edit capsule, status text, pill and balance
+      working-directory: worktree
+      run: |
+        cat > "$RUNNER_TEMP/six.py" <<'PY'
+        exec(open(__import__('os').environ['RUNNER_TEMP'] + '/edit.py').read())
+        import re
+        base = 'TMessagesProj/src/main/java/org/telegram/ui/'
+        page = base + 'ProfileActivity.java'
+        music = base + 'Components/ProfileMusicView.java'
+
+        # 1 and 2. "Edit": a wider capsule, on channels and groups too (text and font unchanged)
+        edit(page, '    private boolean leo_editContact;\n', '''    private boolean leo_editContact;
+            private ActionBarMenuItem leo_editChatItem;
+            private boolean leo_balanceAdded;
+            private android.view.View leo_tintedStatus;
+            private int leo_statusTint;
+            private final static int leo_edit_chat_item = 991002;
+        ''')
+        edit(page, '''            leo_editContactItem.setVisibility(View.GONE);
+                }
+        ''', '''            leo_editContactItem.setVisibility(View.GONE);
+                    leo_capsule(leo_editContactItem);
+                }
+                leo_editChatItem = null;
+                if (ProfileHelper.useIosProfileStyle() && chatId != 0) {
+                    leo_editChatItem = menu.addItem(leo_edit_chat_item, (CharSequence) LocaleController.getString(R.string.Edit));
+                    leo_editChatItem.setVisibility(View.GONE);
+                    leo_capsule(leo_editChatItem);
+                }
+        ''')
+        edit(page, '        setHeaderItemShown(editItem, profile && editItemVisible, animated);\n',
+             '        setHeaderItemShown(editItem, profile && editItemVisible && leo_editChatItem == null, animated);\n'
+             '        setHeaderItemShown(leo_editChatItem, profile && editItemVisible, animated);\n')
+        edit(page, '} else if (id == leo_balance_item) {', '''} else if (id == leo_edit_chat_item) {
+                            if (editItem != null) {
+                                editItem.performClick();
+                            }
+                        } else if (id == leo_balance_item) {''')
+
+        # 3. music pill about 10% thinner
+        edit(music, 'dp(10) + dp(leo_big ? 30 : 17) * alpha);', 'dp(10) + dp(leo_big ? 26 : 17) * alpha);')
+        edit(page, 'return ProfileHelper.useIosProfileStyle() ? 38 : 25;', 'return ProfileHelper.useIosProfileStyle() ? 34 : 25;')
+
+        # 4. name and last seen about 12% bigger
+        edit(page, 'useIosProfileStyle() ? 21 : desu', 'useIosProfileStyle() ? 23.5f : desu')
+        # 5. last seen takes a light tint of the profile colour
+        a = ('onlineTextView.setTextSizePx(dp(ProfileHelper.useIosProfileStyle() ? 15.5f : '
+             'desu.inugram.helpers.theme.NonIslandHelper.chatElements() ? 14 : 13.5f));')
+        edit(page, a, a.replace('15.5f', '17.4f') + '''
+                final android.view.View leo_status = onlineTextView;
+                if (ProfileHelper.useIosProfileStyle() && leo_tintedStatus != leo_status) {
+                    leo_tintedStatus = leo_status;
+                    leo_statusTint = 0;
+                    leo_status.getViewTreeObserver().addOnPreDrawListener(() -> {
+                        leo_tintStatus(leo_status);
+                        return true;
+                    });
+                }''')
+
+        # 6. balance: centred, full size icon, between Send Money and Start Secret Chat
+        s = open(page, encoding='utf-8').read()
+        start = s.index('        if (ProfileHelper.useIosProfileStyle() && balanceView != null && userId != 0')
+        end = s.index('        ProfileHelper.addMenuItems(this, otherItem', start)
+        s = s[:start] + '        leo_addBalance();\n' + s[end:]
+        s, n = re.subn(r'(?m)^([ \t]*)(otherItem\.addSubItem\(start_secret_chat\b)', r'\1leo_addBalance();\n\1\2', s)
+        print('secret chat rows found:', n)
+        open(page, 'w', encoding='utf-8').write(s)
+        edit(page, '        leo_editContact = false;\n', '        leo_editContact = false;\n        leo_balanceAdded = false;\n')
+
+        edit(page, '    private static int leo_pillSpace() {\n', '''    private void leo_capsule(ActionBarMenuItem item) {
+                final android.view.ViewGroup.LayoutParams lp = item.getLayoutParams();
+                lp.width = AndroidUtilities.dp(68);
+                item.setLayoutParams(lp);
+            }
+
+            private void leo_tintStatus(android.view.View status) {
+                int tint = 0;
+                if (topView != null && !isPulledDown) {
+                    final int background = topView.hasColorById
+                            ? ColorUtils.blendARGB(topView.color1, topView.color2, 0.5f) : leo_photoColor();
+                    if (background != 0) {
+                        tint = ColorUtils.blendARGB(background | 0xFF000000, 0xFFFFFFFF, 0.62f);
+                    }
+                }
+                if (tint == leo_statusTint) {
+                    return;
+                }
+                leo_statusTint = tint;
+                if (tint == 0) {
+                    status.setLayerType(android.view.View.LAYER_TYPE_NONE, null);
+                } else {
+                    final android.graphics.Paint paint = new android.graphics.Paint();
+                    paint.setColorFilter(new android.graphics.PorterDuffColorFilter(tint, android.graphics.PorterDuff.Mode.SRC_IN));
+                    status.setLayerType(android.view.View.LAYER_TYPE_HARDWARE, paint);
+                }
+            }
+
+            private void leo_addBalance() {
+                if (leo_balanceAdded || !ProfileHelper.useIosProfileStyle() || balanceView == null || userId == 0
+                        || userInfo == null || userInfo.wallet_card == null || getParentActivity() == null
+                        || (imageUpdater != null && !myProfile) || desu.inugram.InuConfig.HIDE_PROFILE_BALANCE.getValue()) {
+                    return;
+                }
+                leo_balanceAdded = true;
+                final String label = LocaleController.getString(R.string.StarsBalance) + ": "
+                        + ProfileBalanceView.leo_format(userInfo.wallet_card.balance);
+                final android.graphics.drawable.Drawable gem = getParentActivity().getResources()
+                        .getDrawable(R.drawable.profile_balance_gram).mutate();
+                final int box = AndroidUtilities.dp(24);
+                final float scale = AndroidUtilities.dp(19) / (float) Math.max(1, Math.max(gem.getIntrinsicWidth(), gem.getIntrinsicHeight()));
+                final int w = Math.round(gem.getIntrinsicWidth() * scale);
+                final int h = Math.round(gem.getIntrinsicHeight() * scale);
+                final android.graphics.Bitmap icon = android.graphics.Bitmap.createBitmap(box, box, android.graphics.Bitmap.Config.ARGB_8888);
+                gem.setBounds((box - w) / 2, (box - h) / 2, (box + w) / 2, (box + h) / 2);
+                gem.draw(new android.graphics.Canvas(icon));
+                otherItem.addSubItem(leo_balance_item, R.drawable.profile_balance_gram, label)
+                        .setTextAndIcon(label, 0, new android.graphics.drawable.BitmapDrawable(getParentActivity().getResources(), icon));
+            }
+
+            private static int leo_pillSpace() {
+        ''')
+        PY
+        python3 "$RUNNER_TEMP/six.py"
     - name: Compute build info
       id: info
       env:
