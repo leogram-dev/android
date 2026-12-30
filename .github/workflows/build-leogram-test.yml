@@ -45,9 +45,9 @@ jobs:
         a = '    fun useMaterialProfileActions(): Boolean = InuConfig.MATERIAL_PROFILE_ACTIONS.value\n'
         edit('src/fork/helpers/profile/ProfileHelper.kt', a,
              a + '\n    @JvmStatic\n    fun useIosProfileStyle(): Boolean = InuConfig.IOS_PROFILE_STYLE.value\n')
-        a = '                boolGroup(\n                    "non-island-ui",'
+        a = '            toggle(InuConfig.PROFILE_PHOTO_GRADIENT_FADE, R.string.InuProfilePhotoGradientFade)\n'
         edit('src/fork/ui/settings/schemas/AppearanceSchemas.kt', a,
-             '                toggle(InuConfig.IOS_PROFILE_STYLE, R.string.InuIosProfileStyle)\n' + a)
+             '            toggle(InuConfig.IOS_PROFILE_STYLE, R.string.InuIosProfileStyle)\n' + a)
         edit('src/res/values/strings_inu.xml', '</resources>',
              '    <string name="InuIosProfileStyle">iOS profile style</string>\n'
              '    <string name="InuIosProfileStyleInfo">Round glass buttons on profiles</string>\n</resources>')
@@ -68,13 +68,6 @@ jobs:
              '        if (getAppliedMode() !is FontMode.Custom || Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return null\n'
              '        return leoRegular ?: resolve(400, false).also { leoRegular = it }\n'
              '    }\n\n' + a)
-        # the "iOS profile style" row: the same plain title as the rows around it
-        cells = 'src/fork/ui/settings/ButtonCellFactory.kt'
-        a = 'import org.telegram.messenger.Emoji\n'
-        edit(cells, a, a + 'import org.telegram.messenger.LocaleController\nimport org.telegram.messenger.R\nimport desu.inugram.helpers.font.FontHelper\n')
-        a = '        cell.setSubtitle(item.subtext)\n'
-        edit(cells, a, a + '        val leoPlain = item.text?.toString()?.startsWith(LocaleController.getString(R.string.InuIosProfileStyle)) == true\n'
-             '        cell.textView.setTypeface(if (leoPlain) null else FontHelper.leoRegular())\n')
         PY
         python3 "$RUNNER_TEMP/settings.py"
     - name: Configure git identity
@@ -1294,7 +1287,7 @@ jobs:
             float2 g = d - float2(-0.36, -0.48);
             g = float2(0.8 * g.x - 0.6 * g.y, (0.6 * g.x + 0.8 * g.y) * 2.3);
             float glint = jelly * 0.85 * (1.0 - smoothstep(0.16, 0.34, length(g)));
-            float crescent = jelly * 0.45 * smoothstep(0.58, 0.82, rr) * (1.0 - smoothstep(0.84, 0.96, rr))
+            float crescent = jelly * 0.22 * smoothstep(0.58, 0.82, rr) * (1.0 - smoothstep(0.84, 0.96, rr))
                     * smoothstep(0.55, 1.0, dot(d / max(r, 0.001), float2(0.6, 0.8)));
             spec += glint + crescent;
 
@@ -1303,16 +1296,13 @@ jobs:
         edit(bubble, a, a + '            shader.setFloatUniform("jelly", ' + ios + ' ? 1f : 0f);\n')
 
         # 2b. uneven jelly shapes like the screenshot, each gift with its own
-        edit(shader, 'uniform float jelly;\n', 'uniform float jelly;\nuniform float seed;\nuniform float phase;\n')
+        edit(shader, 'uniform float jelly;\n', 'uniform float jelly;\nuniform float seed;\n')
         a = '    float2 d = p / radius;\n'
         edit(shader, a, a + '''    // a soft rounded square with uneven sides instead of a circle
-            float turn = atan(d.y, d.x) + 0.12 * sin(phase + 2.0 * seed);
+            float turn = atan(d.y, d.x);
             float shape = 1.0 + 0.035 * cos(4.0 * (turn - seed)) + 0.03 * cos(2.0 * turn - 2.3 * seed)
                     + 0.012 * cos(3.0 * turn + 1.7 * seed);
             d /= mix(1.0, shape, jelly);
-            // the wobble: wider then taller, like shaken jelly
-            float squash = 0.06 * jelly * sin(phase + seed);
-            d *= float2(1.0 - squash, 1.0 + squash);
         ''')
         edit(bubble, 'float radius, float glow) {', 'float radius, float glow, float seed) {')
         a = '            shader.setFloatUniform("glow", glow);\n'
@@ -1320,20 +1310,88 @@ jobs:
         edit(gifts, 'GiftBubbleShader.createPaint(g.color, g.edgeColor, dp(BUBBLE_RADIUS), dp(BUBBLE_GLOW));',
              'GiftBubbleShader.createPaint(g.color, g.edgeColor, dp(BUBBLE_RADIUS), dp(BUBBLE_GLOW),\n'
              '                            Math.floorMod(g.id, 628L) / 100f);')
-        # the wobble moves with time; off with reduced motion
-        a = '    @Nullable\n    public static Paint createPaint('
-        edit(bubble, a, '''    /** One wobble every 2.4 s. */
-            public static void wobble(Paint paint, long time) {
-                if (paint.getShader() instanceof RuntimeShader) {
-                    ((RuntimeShader) paint.getShader()).setFloatUniform("phase", (float) (2 * Math.PI * (time % 2400L) / 2400.0));
-                }
-            }
+        # the wobble: the bubble goes wide then tall; done on the canvas so it shows with any shader settings
+        a = '            canvas.scale(scale, scale);\n            if (bubblePaint != null && canvas.isHardwareAccelerated()) {'
+        edit(gifts, a, '''            canvas.scale(scale, scale);
+                    canvas.save();
+                    if (''' + ios + ''' && !ProfileHelper.reduceMotion()) {
+                        final float wobble = 0.11f * (float) Math.sin(2 * Math.PI * (AnimationUtils.currentAnimationTimeMillis() % 1300L) / 1300.0
+                                + Math.floorMod(id, 628L) / 100f);
+                        canvas.scale(1f + wobble, 1f - wobble);
+                    }
+                    if (bubblePaint != null && canvas.isHardwareAccelerated()) {''')
+        a = '            particles.process();\n            particles.draw(canvas, Theme.multAlpha(0xFFFFFFFF, 0.9f), bubbleAlpha);\n'
+        edit(gifts, a, '            canvas.restore();\n' + a)
+        # keep redrawing even when the particle animations are off
+        edit(gifts, 'if (!front && (LiteMode.isEnabled(LiteMode.FLAG_PARTICLES) || spinVelocity != 0 || spinDragging)) {',
+             'if (!front && (LiteMode.isEnabled(LiteMode.FLAG_PARTICLES) || spinVelocity != 0 || spinDragging\n'
+             '                || ' + ios + ' && !ProfileHelper.reduceMotion())) {')
+
+        # 2c. solid pastel colours like the screenshot, one after another
+        edit(gifts, 'GiftBubbleShader.createPaint(g.color, g.edgeColor, dp(BUBBLE_RADIUS)',
+             'GiftBubbleShader.createPaint(\n'
+             '                            ' + ios + ' ? LEO_CENTER[i % 6] : g.color,\n'
+             '                            ' + ios + ' ? LEO_EDGE[i % 6] : g.edgeColor, dp(BUBBLE_RADIUS)')
+        a = '    public final class Gift {\n'
+        edit(gifts, a, '''    // pink, periwinkle, orange, sky, teal, sage
+            private static final int[] LEO_CENTER = {0xFFF992C6, 0xFFA8A6F6, 0xFFF8C48E, 0xFF92D2FB, 0xFF90DEDF, 0xFFAAD5A6};
+            private static final int[] LEO_EDGE = {0xFFF266AC, 0xFF7C82EC, 0xFFF29E4E, 0xFF4FABF4, 0xFF4CC0C8, 0xFF78BC86};
 
         ''' + a)
-        a = '                bubblePaint.setAlpha((int) (0xFF * bubbleAlpha));\n'
-        edit(gifts, a, a + '                if (!ProfileHelper.reduceMotion()) {\n'
-             '                    GiftBubbleShader.wobble(bubblePaint, AnimationUtils.currentAnimationTimeMillis());\n'
-             '                }\n')
+        a = 'mix(0.22, 0.74, smoothstep(0.3, 1.0, rr))'
+        edit(shader, a, 'mix(0.72, 0.92, smoothstep(0.3, 1.0, rr))')
+        edit(shader, 'mix(centerColor.rgb, half3(1.0), 0.4);', 'mix(centerColor.rgb, half3(1.0), half(mix(0.4, 0.08, jelly)));')
+        edit(shader, 'body *= half(0.84 + 0.22 * max(dot(n, l), 0.0));',
+             'body *= half(mix(0.84, 0.97, jelly) + mix(0.22, 0.09, jelly) * max(dot(n, l), 0.0));')
+        a = '    half3 color = min(body + half3(0.32 * rim + spec + reflection), half3(1.0));\n'
+        edit(shader, a, '    // a pale skin round the edge\n    body = mix(body, half3(1.0), half(0.35 * jelly * rim));\n' + a)
+        r_ = 'half3(0.32 * rim + spec + reflection)'
+        edit(shader, r_, 'half3(0.32 * (1.0 - 0.75 * jelly) * rim + spec + reflection)')
+
+        # 4. open / closed in full green and red
+        hours = base + 'Business/ProfileHoursCell.java'
+        a = '        ThemeBind.textColor(textView, open_now ? Theme.key_avatar_nameInMessageGreen : Theme.key_text_RedRegular, resourcesProvider);\n'
+        edit(hours, a, '        if (' + ios + ') {\n            textView.setTextColor(open_now ? 0xFF30D158 : 0xFFFF3B30);\n        } else {\n    '
+             + a + '        }\n')
+
+        # 5. "username" stays the label; the other usernames go under the main one
+        cell = base + 'Cells/TextDetailCell.java'
+        a = '    public void setTextAndValue(CharSequence text, CharSequence value, boolean divider) {\n'
+        edit(cell, a, '''    private boolean leo_twoLines;
+
+            public void leo_setUsername(CharSequence text, CharSequence label, CharSequence also, boolean divider) {
+                if (!leo_ios || text == null || also == label) {
+                    setTextAndValue(text, also, divider);
+                    return;
+                }
+                setTextAndValue(android.text.TextUtils.concat(text, "\\n", also), label, divider);
+                leo_twoLines = true;
+                textView.setSingleLine(false);
+                textView.setMaxLines(4);
+                requestLayout();
+            }
+
+        ''' + a + '''        if (leo_twoLines) {
+                    leo_twoLines = false;
+                    textView.setLines(1);
+                    textView.setMaxLines(1);
+                    textView.setSingleLine(true);
+                }
+        ''')
+        edit(page, 'detailCell.setTextAndValue(text, alsoUsernamesString(username, usernames, value), ',
+             'detailCell.leo_setUsername(text, value, alsoUsernamesString(username, usernames, value), ')
+        a = '                            value = alsoUsernamesString(username, user.usernames, value);\n'
+        edit(page, a, '                            leo_label = value;\n' + a)
+        a = '                        detailCell.setTextAndValue(text, value, true);\n                        detailCell.setContentDescriptionValueFirst(true);\n'
+        edit(page, a, '                        detailCell.leo_setUsername(text, leo_label == null ? value : leo_label, value, true);\n'
+             '                        detailCell.setContentDescriptionValueFirst(true);\n')
+        a = '                        CharSequence value = LocaleController.getString(R.string.Username);\n                        String username = null;\n'
+        edit(page, a, a + '                        CharSequence leo_label = null;\n')
+
+        # the row with two usernames is as tall as its text
+        cell_ = base + 'Cells/TextDetailCell.java'
+        edit(cell_, 'multiline ? heightMeasureSpec : MeasureSpec', 'multiline || leo_twoLines ? heightMeasureSpec : MeasureSpec')
+        edit(cell_, 'if (leo_ios && multiline) {', 'if (leo_ios && (multiline || leo_twoLines)) {')
 
         # 3. every text on the profile in the app's font
         a = '        ViewCompat.setOnApplyWindowInsetsListener(fragmentView, this::onApplyWindowInsets);\n'
