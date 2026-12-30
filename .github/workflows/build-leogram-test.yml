@@ -1683,7 +1683,9 @@ jobs:
                     // the bubble leaves its orbit for a moment, so that the picture for the lens is without it
                     leo_held = gift;
                     ProfileGiftsView.this.invalidate();
-                    postDelayed(this::capture, 34);
+                    ProfileGiftsView.this.postDelayed(this::capture, 34);
+                    // the bubble shows even if the picture for the lens never comes
+                    ProfileGiftsView.this.postDelayed(this::attach, 150);
                 }
 
                 private void capture() {
