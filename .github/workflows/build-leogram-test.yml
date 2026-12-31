@@ -2307,6 +2307,107 @@ jobs:
         print('profile fixes applied')
         PY
         python3 "$RUNNER_TEMP/fix.py"
+    - name: Menu colour, pills, name and sparkles
+      working-directory: worktree
+      run: |
+        cat > "$RUNNER_TEMP/four.py" <<'PY'
+        import re, sys
+        base = 'TMessagesProj/src/main/java/org/telegram/ui/'
+        page = base + 'ProfileActivity.java'
+        music = base + 'Components/ProfileMusicView.java'
+        gifts = base + 'Stars/ProfileGiftsView.java'
+        drawable = base + 'Components/blur3/drawable/BlurredBackgroundDrawable.java'
+
+        def edit(path, old, new, count=1):
+            text = open(path, encoding='utf-8').read()
+            found = text.count(old)
+            if found != count:
+                sys.exit(f'::error::{path}: expected {count} of {old.strip()[:70]!r}, found {found}')
+            open(path, 'w', encoding='utf-8').write(text.replace(old, new))
+
+        def sub(path, pattern, new):
+            text = open(path, encoding='utf-8').read()
+            text, n = re.subn(pattern, lambda m: new, text, flags=re.S)
+            if n != 1:
+                sys.exit(f'::error::{path}: pattern {pattern[:60]!r} found {n}')
+            open(path, 'w', encoding='utf-8').write(text)
+
+        # 1. More menu colour
+        sub(page, r'if \(colored\) \{\s*fill = ColorUtils\.blendARGB\(topView\.color2.*?content = 0xFF000000;\s*\}', '''final int photo = colored ? 0 : leo_photoColor();
+                if (colored) {
+                    fill = ColorUtils.blendARGB(topView.color2 | 0xFF000000, 0xFF000000, 0.45f);
+                    content = 0xFFFFFFFF;
+                } else if (photo != 0) {
+                    fill = leo_shade(photo, dark ? 0.55f : 0.65f);
+                    content = dark ? 0xFFFFFFFF : 0xFF000000;
+                } else if (dark) {
+                    final boolean black = ColorUtils.calculateLuminance(getThemedColor(Theme.key_windowBackgroundWhite)) < 0.008;
+                    fill = black ? 0xFF161616 : 0xFF2A2C30;
+                    content = 0xFFFFFFFF;
+                } else {
+                    fill = 0xFFF7F7F9;
+                    content = 0xFF000000;
+                }''')
+
+        # 2. Pills: no oval glow on wide shapes, so no pointed corners
+        edit(music, 'canvas.drawRoundRect(rect, radius, radius, leo_glow);\n', '\n')
+        edit(drawable, 'canvas.drawRoundRect(leo_rect, radius, radius, leo_glow);\n',
+             'if (leo_rect.width() < leo_rect.height() * 1.6f) canvas.drawRoundRect(leo_rect, radius, radius, leo_glow);\n')
+
+        # 3. Name and last seen: one size and one gap in both views
+        edit(page, '    private int leo_titleGap(float diff) {', '''    private float leo_fullNameScale() {
+                return ProfileHelper.useIosProfileStyle() ? 1.2f : 1.38f;
+            }
+
+            private float leo_nameGrow() {
+                return ProfileHelper.useIosProfileStyle() ? 0.2f : 0.12f;
+            }
+
+            /** From the name down to last seen, as in the normal view. */
+            private float leo_nameLift() {
+                return AndroidUtilities.dp(24) + (float) Math.floor(11 * AndroidUtilities.density) + leo_titleGap(1f)
+                        - AndroidUtilities.dp(1.3f) - AndroidUtilities.dp(7);
+            }
+
+            private int leo_titleGap(float diff) {''')
+        edit(page, 'leo_centredNameX(1.38f)', 'leo_centredNameX(leo_fullNameScale())', 2)
+        edit(page, 'AndroidUtilities.lerp(1f + 0.12f * diff, 1.38f, value)', 'AndroidUtilities.lerp(1f + leo_nameGrow() * diff, leo_fullNameScale(), value)', 2)
+        edit(page, '1.12f, diff) : 1.0f + 0.12f * diff;', '1f + leo_nameGrow(), diff) : 1.0f + leo_nameGrow() * diff;')
+        edit(page, 'float nameScale = 1.0f + 0.12f;', 'float nameScale = 1.0f + leo_nameGrow();')
+        for axis in 'XY':
+            edit(page, f'nameTextView.setScale{axis}(1.38f);', f'nameTextView.setScale{axis}(leo_fullNameScale());', 2)
+        edit(page, 'dp(32)) / 1.38f)', 'dp(32)) / leo_fullNameScale())')
+        edit(page, 'final float nameTextViewCx = kx', '''final float nameEndY = ProfileHelper.useIosProfileStyle()
+                        ? newTop + extraHeight - getActionsExtraHeight() - AndroidUtilities.dpf2(10f) - onlineTextView.getBottom() - leo_nameLift()
+                        : nameTextViewYEnd;
+                final float nameTextViewCx = kx''')
+        edit(page, '(nameTextViewYEnd - nameY) / 2f', '(nameEndY - nameY) / 2f')
+        edit(page, 'value * value * nameTextViewYEnd', 'value * value * nameEndY')
+        sub(page, r'nameTextView\.setTranslationY\(newTop \+ h - getActionsExtraHeight\(\)[^\n]*', '''nameTextView.setTranslationY(additionalTranslationY + (ProfileHelper.useIosProfileStyle()
+                                        ? newTop + h - getActionsExtraHeight() - dpf2(10) - onlineTextView.getBottom() - leo_nameLift()
+                                        : newTop + h - getActionsExtraHeight() - dpf2(30f) - nameTextView.getBottom()));''')
+
+        # 4. Sparkles stay while the jelly is stretched
+        sub(gifts, r'gift\.emojiDrawable\.draw\(canvas\);\s*canvas\.restore\(\);\s*\}(?=\s*final boolean home)', '''gift.emojiDrawable.draw(canvas);
+                        canvas.restore();
+                    }
+
+                    if (gift.particles != null) {
+                        gift.particles.process();
+                        canvas.save();
+                        canvas.translate(x, y);
+                        canvas.concat(deform);
+                        canvas.scale(size, size);
+                        leo_inside.rewind();
+                        leo_inside.addCircle(0, 0, dp(BUBBLE_RADIUS) * 0.88f, android.graphics.Path.Direction.CW);
+                        canvas.clipPath(leo_inside);
+                        canvas.scale(0.65f, 0.65f);
+                        gift.particles.draw(canvas, Theme.multAlpha(0xFFFFFFFF, 0.9f), 1f);
+                        canvas.restore();
+                    }''')
+        print('four changes applied')
+        PY
+        python3 "$RUNNER_TEMP/four.py"
     - name: Save app source files
       uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
       with:
@@ -2317,6 +2418,7 @@ jobs:
           worktree/TMessagesProj/src/main/java/org/telegram/ui/Components/Profile*.java
           worktree/TMessagesProj/src/main/java/org/telegram/ui/ActionBar/*ActionBar*.java
           worktree/TMessagesProj/src/main/java/org/telegram/ui/Stars/Profile*.java
+          worktree/TMessagesProj/src/main/java/org/telegram/ui/Components/blur3/drawable/BlurredBackgroundDrawable.java
         if-no-files-found: warn
         retention-days: 3
     - name: Compute build info
