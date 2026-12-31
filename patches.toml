@@ -4061,8 +4061,3 @@ message = "Swell and stretch round buttons under the finger when liquid press is
 author = "Oleksii Kulinich entaytion@gmail.com"
 date = "2026-12-27T18:15:25+02:00"
 message = "Split the message menu into pop-up cards when enabled."
-
-[patches."profile/round-profile-buttons.patch"]
-author = "leogram-dev leogram-dev@users.noreply.github.com"
-date = "2026-12-28T10:05:57+00:00"
-message = "Draw the profile action buttons as circles."
