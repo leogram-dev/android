@@ -1992,6 +1992,321 @@ jobs:
         
         PY
         python3 "$RUNNER_TEMP/six.py"
+    - name: Search button, More menu and rating button
+      working-directory: worktree
+      run: |
+        cat > "$RUNNER_TEMP/fix.py" <<'PY'
+        import sys
+
+        base = 'TMessagesProj/src/main/java/org/telegram/ui/'
+        page = base + 'ProfileActivity.java'
+        actions = base + 'Components/ProfileActionsView.java'
+        item = base + 'ActionBar/ActionBarMenuItem.java'
+        bar = base + 'ActionBar/SimpleActionBar.java'
+        barmenu = base + 'ActionBar/SimpleActionBarMenu.java'
+
+
+        def edit(path, old, new, count=1):
+            text = open(path, encoding='utf-8').read()
+            found = text.count(old)
+            if found != count:
+                sys.exit(f'::error::{path}: expected {count} of {old.strip()[:70]!r}, found {found}')
+            open(path, 'w', encoding='utf-8').write(text.replace(old, new))
+
+
+        # ---- 1. Search when opened from that person's chat, Message otherwise ----
+        edit(actions, '    public static final int KEY_MORE = 101;\n',
+             '''    public static final int KEY_MORE = 101;
+            public static final int KEY_SEARCH = 102;
+            /** Opened from this person's own chat: Search takes the place of Message. Decided once, at creation. */
+            public boolean leo_search;
+        ''')
+        edit(actions, '        MORE(R.string.InuProfileMore,',
+             '''        SEARCH(R.string.Search, R.drawable.outline_header_search, R.drawable.outline_header_search, R.drawable.outline_header_search),
+                MORE(R.string.InuProfileMore,''')
+        edit(actions, '''            case KEY_MORE:
+                        newAction = new Action(ActionButton.MORE);''',
+             '''            case KEY_SEARCH:
+                        newAction = new Action(ActionButton.SEARCH);
+                        break;
+                    case KEY_MORE:
+                        newAction = new Action(ActionButton.MORE);''')
+        edit(actions, '''            case MODE_USER:
+                        insertIfAvailable(out, KEY_MESSAGE);
+                        insertIfAvailable(out, KEY_NOTIFICATION);
+                        insertIfAvailable(out, KEY_CALL);
+                        if (inu_iosStyle) {
+                            insertIfAvailable(out, KEY_VIDEO);
+                            insertIfNotAvailable(out, KEY_GIFT, KEY_CALL);
+                        } else {
+        ''', '''            case MODE_USER:
+                        if (inu_iosStyle) {
+                            if (!leo_search) {
+                                insertIfAvailable(out, KEY_MESSAGE);
+                            }
+                            insertIfAvailable(out, KEY_CALL);
+                            insertIfAvailable(out, KEY_VIDEO);
+                            insertIfAvailable(out, KEY_NOTIFICATION);
+                            insertIfNotAvailable(out, KEY_GIFT, KEY_CALL);
+                            if (leo_search) {
+                                out.add(getOrCreate(KEY_SEARCH));
+                            }
+                        } else {
+                            insertIfAvailable(out, KEY_MESSAGE);
+                            insertIfAvailable(out, KEY_NOTIFICATION);
+                            insertIfAvailable(out, KEY_CALL);
+        ''')
+
+        edit(page, '''            setActionsMode();
+                    updateNotifications(false);
+
+                    actionsView.setOnActionClickListener''', '''            actionsView.leo_search = leo_chatBehind() != null;
+                    setActionsMode();
+                    updateNotifications(false);
+
+                    actionsView.setOnActionClickListener''')
+        edit(page, '''                    case ProfileActionsView.KEY_MORE:
+                                if (otherItem != null) {''', '''                    case ProfileActionsView.KEY_SEARCH: {
+                                final ChatActivity chat = leo_chatBehind();
+                                if (chat != null) {
+                                    finishFragment();
+                                    AndroidUtilities.runOnUIThread(() -> chat.openSearchWithText(null), 350);
+                                }
+                                break;
+                            }
+                            case ProfileActionsView.KEY_MORE:
+                                if (otherItem != null) {''')
+        edit(page, '''    private boolean finishFragmentIfPreviousIsChatActivity() {''', '''    /** This person's chat, when the profile was opened from it. */
+            private ChatActivity leo_chatBehind() {
+                if (userId == 0 || myProfile || parentLayout == null || parentLayout.getFragmentStack() == null) {
+                    return null;
+                }
+                final java.util.List<BaseFragment> stack = parentLayout.getFragmentStack();
+                // while the view is being created the profile is not in the stack yet: the chat is then the last one
+                final int self = stack.indexOf(this);
+                final int index = self >= 0 ? self - 1 : stack.size() - 1;
+                if (index < 0 || !(stack.get(index) instanceof ChatActivity)) {
+                    return null;
+                }
+                final ChatActivity chat = (ChatActivity) stack.get(index);
+                return chat.getChatMode() == 0 && chat.getCurrentUser() != null && chat.getCurrentUser().id == userId ? chat : null;
+            }
+
+            private boolean finishFragmentIfPreviousIsChatActivity() {''')
+
+        # ---- 2. More menu: fully on screen, rounded, translucent, themed ----
+        edit(item, '    private View inu_popupAnchor;\n', '''    private View inu_popupAnchor;
+            /** Set for a menu opened from a button in the page: styled before each opening and kept on the screen. */
+            public Runnable leo_beforeShow;
+
+            private void leo_showOnScreen(boolean show, boolean update) {
+                final View anchor = inu_popupAnchor;
+                final View content = popupWindow.getContentView();
+                content.measure(MeasureSpec.makeMeasureSpec(AndroidUtilities.displaySize.x - AndroidUtilities.dp(40), MeasureSpec.AT_MOST),
+                        MeasureSpec.makeMeasureSpec(AndroidUtilities.displaySize.y, MeasureSpec.AT_MOST));
+                final int[] at = new int[2];
+                anchor.getLocationInWindow(at);
+                final int margin = AndroidUtilities.dp(8);
+                final int top = AndroidUtilities.statusBarHeight + margin;
+                final int bottom = anchor.getRootView().getHeight() - AndroidUtilities.navigationBarHeight - margin;
+                final int x = at[0] + (subMenuOpenSide == 1 ? 0 : anchor.getMeasuredWidth() - content.getMeasuredWidth());
+                final int y = Math.max(top, Math.min(at[1], bottom - content.getMeasuredHeight()));
+                if (show) {
+                    popupWindow.showAtLocation(anchor, Gravity.LEFT | Gravity.TOP, x, y);
+                }
+                if (update) {
+                    popupWindow.update(x, y, -1, -1);
+                }
+            }
+        ''')
+        edit(item, '''        if (inu_popupAnchor != null) {
+                    final int x =''', '''        if (inu_popupAnchor != null && leo_beforeShow != null) {
+                    leo_showOnScreen(show, update);
+                    return;
+                }
+                if (inu_popupAnchor != null) {
+                    final int x =''')
+        edit(item, '''        if (!inu_refreshSubItemVisibility()) return;
+                if (popupLayout.getParent() != null) {''', '''        if (!inu_refreshSubItemVisibility()) return;
+                if (leo_beforeShow != null) {
+                    leo_beforeShow.run();
+                }
+                if (popupLayout.getParent() != null) {''')
+        edit(item, '''        popupWindow.startAnimation();
+                if (dimMenu > 0) {''', '''        if (leo_beforeShow != null) {
+                    // the opening animation ends at the current scale: a reused menu must start from its full height
+                    popupLayout.setBackScaleX(1f);
+                    popupLayout.setBackScaleY(1f);
+                    popupLayout.setBackAlpha(255);
+                }
+                popupWindow.startAnimation();
+                if (dimMenu > 0) {''')
+
+        edit(page, '''        otherItem.setSubMenuDelegate(new ActionBarMenuItem.ActionBarSubMenuItemDelegate() {''',
+             '''        if (ProfileHelper.useIosProfileStyle() && !myProfile) {
+                    otherItem.leo_beforeShow = this::leo_styleMenu;
+                }
+
+                otherItem.setSubMenuDelegate(new ActionBarMenuItem.ActionBarSubMenuItemDelegate() {''')
+        edit(page, '''    private void leo_addBalance() {''', '''    /** The More menu as the cards: rounded, a little see through, of the profile's colour. */
+            private void leo_styleMenu() {
+                final ActionBarPopupWindow.ActionBarPopupWindowLayout layout = otherItem == null ? null : otherItem.getPopupLayout();
+                if (layout == null) {
+                    return;
+                }
+                final boolean dark = Theme.isCurrentThemeDark();
+                final boolean colored = topView != null && topView.hasColorById;
+                final int fill;
+                final int content;
+                if (colored) {
+                    fill = ColorUtils.blendARGB(topView.color2 | 0xFF000000, 0xFF000000, dark ? 0.45f : 0.15f);
+                    content = 0xFFFFFFFF;
+                } else if (dark) {
+                    final boolean black = ColorUtils.calculateLuminance(getThemedColor(Theme.key_windowBackgroundWhite)) < 0.008;
+                    fill = black ? 0xFF161616 : 0xFF2A2C30;
+                    content = 0xFFFFFFFF;
+                } else {
+                    fill = 0xFFF7F7F9;
+                    content = 0xFF000000;
+                }
+                final GradientDrawable shape = new GradientDrawable();
+                shape.setColor(ColorUtils.setAlphaComponent(fill, 0xE6));
+                shape.setCornerRadius(AndroidUtilities.dp(24));
+                layout.setBackground(new android.graphics.drawable.InsetDrawable(shape, AndroidUtilities.dp(8)) {
+                    @Override
+                    public void setColorFilter(ColorFilter filter) {
+                        // the theme's tint of the old menu background is not for this one
+                    }
+                });
+                final int red = getThemedColor(Theme.key_text_RedRegular);
+                for (int a = 0, N = layout.getItemsCount(); a < N; a++) {
+                    final View child = layout.getItemAt(a);
+                    if (child instanceof ActionBarMenuSubItem) {
+                        final ActionBarMenuSubItem row = (ActionBarMenuSubItem) child;
+                        if (row.getTextView().getCurrentTextColor() != red) {
+                            row.setTextColor(content);
+                            row.setIconColor(content);
+                        }
+                    }
+                }
+            }
+
+            private void leo_addBalance() {''')
+
+        # ---- 3. Rating badge: its own round glass button left of the pencil ----
+        edit(barmenu, '    final boolean isActionMode;\n', '''    final boolean isActionMode;
+            /** A button drawn on a circle of glass of its own, left of the pill of the others. */
+            public View leo_splitItem;
+        ''')
+        edit(bar, '    private BlurredBackgroundDrawable glassMenu;\n', '''    private BlurredBackgroundDrawable glassMenu;
+            private BlurredBackgroundDrawable leo_glassSplit;
+        ''')
+        edit(bar, '        glassMenu = factory.create(this).setColorProvider(buttonsColors).setRadius(dp(23)).setPadding(dp(6));\n',
+             '''        glassMenu = factory.create(this).setColorProvider(buttonsColors).setRadius(dp(23)).setPadding(dp(6));
+                leo_glassSplit = factory.create(this).setColorProvider(buttonsColors).setRadius(dp(23)).setPadding(dp(6));
+        ''')
+        edit(bar, '            glassMenu.setColorProvider(colors);\n', '''            glassMenu.setColorProvider(colors);
+                    leo_glassSplit.setColorProvider(colors);
+        ''')
+        edit(bar, '            glassBack.updateColors();\n            glassMenu.updateColors();\n', '''            glassBack.updateColors();
+                    glassMenu.updateColors();
+                    leo_glassSplit.updateColors();
+        ''')
+        edit(bar, '            glassMenu.updateColors();\n        }\n', '''            glassMenu.updateColors();
+                }
+                if (leo_glassSplit != null) {
+                    leo_glassSplit.updateColors();
+                }
+        ''')
+        edit(bar, '''            if (alpha > 0 && menuPillRect.width() > 0) {
+                        final float radius''', '''            if (alpha > 0 && menuPillRect.width() > 0) {
+                        final float leo_left = menuPillRect.left;
+                        final View leo_split = menu == null ? null : menu.leo_splitItem;
+                        // the circle, a gap of 6dp, then the pill of the other buttons
+                        if (leo_split != null && leo_split.getVisibility() == VISIBLE && menuPillRect.width() >= menuPillRect.height() + dp(50)) {
+                            final float size = menuPillRect.height();
+                            leo_glassSplit.setBounds((int) leo_left - p, (int) menuPillRect.top - p, (int) (leo_left + size) + p, (int) menuPillRect.bottom + p);
+                            leo_glassSplit.setAlpha(getGlassAlphaUnderMenu(pillInOverlay, (int) (255 * alpha * menuPillAlpha)));
+                            leo_glassSplit.draw(canvas);
+                            if (leo_liquid) {
+                                leo_drawLiquid(canvas, leo_left, menuPillRect.top, leo_left + size, menuPillRect.bottom,
+                                        leo_glassSplit.getAlpha() / 255f);
+                            }
+                            menuPillRect.left += size + dp(6);
+                        }
+                        final float radius''')
+        # the clip of the buttons computes the pill again, so the narrowed rect above only affects the glass
+
+        edit(page, '    private boolean leo_editContact;\n', '''    private boolean leo_editContact;
+            private SimpleActionBarMenuItem leo_ratingItem;
+            private final static int leo_rating_item = 9002;
+        ''')
+        edit(page, '''        videoCallItem = menu.addItem(video_call_item, R.drawable.profile_video);''',
+             '''        leo_ratingItem = null;
+                menu.leo_splitItem = null;
+                if (ProfileHelper.useIosProfileStyle() && userId != 0 && !myProfile) {
+                    leo_ratingItem = menu.addItem(leo_rating_item, 0);
+                    leo_ratingItem.setVisibility(View.GONE);
+                    leo_ratingItem.setOnClickListener(this::showStarRatingBottomSheet);
+                    menu.leo_splitItem = leo_ratingItem;
+                }
+                videoCallItem = menu.addItem(video_call_item, R.drawable.profile_video);''')
+        edit(page, '''            onlineTextView.setTranslationY(getOnlineTextViewTranslationYWithOffsets(lastOnlineTextViewY));
+                });
+                ratingView.setOnClickListener(this::showStarRatingBottomSheet);''', '''            onlineTextView.setTranslationY(getOnlineTextViewTranslationYWithOffsets(lastOnlineTextViewY));
+                    leo_syncRating();
+                });
+                ratingView.setOnClickListener(this::showStarRatingBottomSheet);''')
+        edit(page, '''        avatarContainer2.addView(ratingView);
+                }''', '''        if (leo_ratingItem != null) {
+                    leo_ratingItem.addView(ratingView, LayoutHelper.createFrame(32, 32, Gravity.CENTER));
+                    ratingView.setVisibility(true);
+                    leo_syncRating();
+                } else {
+                    avatarContainer2.addView(ratingView);
+                }
+                }''')
+        edit(page, '''            ratingView.setVisibility(!mediaHeaderVisible && isStarRatingVisible1);''',
+             '''            // in the header the button is shown and hidden with the others
+                    ratingView.setVisibility(leo_ratingItem != null || !mediaHeaderVisible && isStarRatingVisible1);''')
+        edit(page, '''                if (ratingView != null) {
+                            // the badge's middle''', '''                if (ratingView != null && leo_ratingItem == null) {
+                            // the badge's middle''')
+        edit(page, '''                if (ratingView != null) {
+                            ratingView.setTranslationX(translationX''', '''                if (ratingView != null && leo_ratingItem == null) {
+                            ratingView.setTranslationX(translationX''')
+        edit(page, 'final float ratingVisibility = ratingView != null ? ratingView.getVisibilityFactor() : 0;',
+             'final float ratingVisibility = ratingView != null && leo_ratingItem == null ? ratingView.getVisibilityFactor() : 0;')
+        edit(page, 'return (ratingView != null) ? dp(22)', 'return (ratingView != null && leo_ratingItem == null) ? dp(22)')
+        edit(page, 'return (ratingView != null) ? dp(3)', 'return (ratingView != null && leo_ratingItem == null) ? dp(3)')
+        edit(page, '''                        if (ratingView != null) {
+                                    cbW2''', '''                        if (ratingView != null && leo_ratingItem == null) {
+                                    cbW2''')
+        edit(page, '''        setHeaderItemShown(leo_editContactItem, profile && leo_editContact, animated);''',
+             '''        setHeaderItemShown(leo_editContactItem, profile && leo_editContact, animated);
+                if (leo_ratingItem != null) {
+                    // room for the gap between its circle and the pill, only when there is a pill beside it
+                    final android.widget.LinearLayout.LayoutParams lp = (android.widget.LinearLayout.LayoutParams) leo_ratingItem.getLayoutParams();
+                    final int right = editItemVisible || leo_editContact ? dp(9) : -dp(5);
+                    if (lp.rightMargin != right) {
+                        lp.rightMargin = right;
+                        leo_ratingItem.requestLayout();
+                    }
+                    setHeaderItemShown(leo_ratingItem, profile && ratingView != null && ratingView.getVisibilityFactor() > 0, animated);
+                }''')
+        edit(page, '''    /** The color of the status by its kind''', '''    private void leo_syncRating() {
+                if (leo_ratingItem != null && ratingView != null && leo_ratingItem.isItemShown() != ratingView.getVisibilityFactor() > 0) {
+                    updateHeaderItems(true);
+                }
+            }
+
+            /** The color of the status by its kind''')
+        if 'import org.telegram.ui.ActionBar.SimpleActionBarMenuItem;' not in open(page, encoding='utf-8').read():
+            edit(page, 'import org.telegram.ui.Components.ProfileActionsView;\n',
+                 'import org.telegram.ui.ActionBar.SimpleActionBarMenuItem;\nimport org.telegram.ui.Components.ProfileActionsView;\n')
+        print('profile fixes applied')
+        PY
+        python3 "$RUNNER_TEMP/fix.py"
     - name: Save app source files
       uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
       with:
