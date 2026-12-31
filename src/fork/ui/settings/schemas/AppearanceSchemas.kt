@@ -13,7 +13,6 @@ import desu.inugram.ui.settings.fonts.FontsSettingsActivity
 import org.telegram.messenger.LocaleController
 import org.telegram.messenger.NotificationCenter
 import org.telegram.messenger.R
-import org.telegram.messenger.SharedConfig
 import org.telegram.messenger.UserConfig
 import org.telegram.ui.Components.UItem
 
@@ -25,14 +24,7 @@ internal object AppearanceSchemas {
 
     val PROFILE = schema("profile", R.string.InuProfilePage, R.drawable.entiny_profile_accounts, R.string.InuRootInterface) {
         section(R.string.InuCategoryAppearance) {
-            custom(
-                "profile-new-design", R.string.InuNewProfileDesign,
-                build = { _, id -> UItem.asCheck(id, LocaleController.getString(R.string.InuNewProfileDesign)).setChecked(SharedConfig.profileNewDesign) },
-                click = { page, _ ->
-                    SharedConfig.toggleProfileNewDesign()
-                    page.refresh()
-                },
-            )
+            toggle(InuConfig.LOCAL_PROFILE_PHOTOS, R.string.InuLocalProfilePhotos, R.string.InuLocalProfilePhotosInfo) { page, _ -> page.rebuildAll() }
             toggle(InuConfig.PROFILE_PHOTO_GRADIENT_FADE, R.string.InuProfilePhotoGradientFade)
             toggle(InuConfig.REDUCE_PROFILE_MOTION, R.string.InuReduceProfileMotion)
             toggle(InuConfig.DISABLE_PROFILE_SCROLL_SNAP, R.string.InuDisableProfileScrollSnap)
@@ -45,6 +37,7 @@ internal object AppearanceSchemas {
             )
             toggle(InuConfig.SHOW_PROFILE_REG_DATE, R.string.InuShowProfileRegDate)
             toggle(InuConfig.PROFILE_RESTRICTIONS, R.string.InuShowProfileRestrictions, R.string.InuShowProfileRestrictionsInfo)
+            toggle(InuConfig.COPY_USERNAME_AS_HANDLE, R.string.InuCopyUsernameAsHandle, R.string.InuCopyUsernameAsHandleInfo)
             toggle(InuConfig.PHONE_COUNTRY, R.string.InuPhoneCountry)
             toggle(InuConfig.MEMBER_MESSAGES_MENU, R.string.InuMemberMessagesMenu)
             toggle(InuConfig.OPEN_BY_USER_ID, R.string.InuOpenByUserId, R.string.InuOpenByUserIdInfo)
