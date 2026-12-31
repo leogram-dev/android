@@ -2414,6 +2414,74 @@ jobs:
         print('four changes applied')
         PY
         python3 "$RUNNER_TEMP/four.py"
+    - name: Group and channel header buttons
+      working-directory: worktree
+      run: |
+        cat > "$RUNNER_TEMP/header.py" <<'PY'
+        import sys
+        base = 'TMessagesProj/src/main/java/org/telegram/ui/'
+        page = base + 'ProfileActivity.java'
+        actions = base + 'Components/ProfileActionsView.java'
+        item = base + 'ActionBar/ActionBarMenuItem.java'
+        simple = base + 'ActionBar/SimpleActionBarMenuItem.java'
+
+        def edit(path, old, new):
+            text = open(path, encoding='utf-8').read()
+            found = text.count(old)
+            if found != 1:
+                sys.exit(f'::error::{path}: expected 1 of {old.strip()[:70]!r}, found {found}')
+            open(path, 'w', encoding='utf-8').write(text.replace(old, new))
+
+        # no "more" button under the name of a group or channel
+        edit(actions, 'if (inu_iosStyle) {\n            out.add(getOrCreate(KEY_MORE));',
+             'if (inu_iosStyle && (mode == MODE_USER || mode == MODE_BOT)) {\n            out.add(getOrCreate(KEY_MORE));')
+
+        # the header menu button of a chat opens the same tinted popup that "more" did
+        edit(item, '    private View inu_popupAnchor;\n', '''    private View inu_popupAnchor;
+            void leo_anchorToSelf() {
+                inu_popupAnchor = this;
+            }
+        ''')
+        edit(simple, '    private boolean leo_popupOnly;\n', '''    private boolean leo_popupOnly;
+            private boolean leo_selfAnchored;
+
+            public void leo_setSelfAnchored(boolean value) {
+                leo_selfAnchored = value;
+            }
+
+            @Override
+            public void toggleSubMenu(View topView, View fromView) {
+                if (leo_selfAnchored) {
+                    leo_anchorToSelf();
+                }
+                super.toggleSubMenu(topView, fromView);
+            }
+        ''')
+        edit(simple, 'return leo_popupOnly ? null :', 'return leo_popupOnly || leo_selfAnchored ? null :')
+
+        edit(page, '((org.telegram.ui.ActionBar.SimpleActionBarMenuItem) otherItem).leo_setPopupOnly(leo_more);\n',
+             '''((org.telegram.ui.ActionBar.SimpleActionBarMenuItem) otherItem).leo_setPopupOnly(leo_more && chatId == 0);
+                    ((org.telegram.ui.ActionBar.SimpleActionBarMenuItem) otherItem).leo_setSelfAnchored(leo_more && chatId != 0);
+        ''')
+
+        # pencil when the chat can be edited, info when it cannot
+        edit(page, '''        if (imageUpdater != null) {
+                    otherItem.addSubItem(set_as_main,''', '''        if (leo_more && chatId != 0 && editItem != null && !isTopic) {
+                    final TLRPC.Chat leo_chat = getMessagesController().getChat(chatId);
+                    if (leo_chat != null) {
+                        final boolean canEdit = ChatObject.hasAdminRights(leo_chat)
+                                || !ChatObject.isNotInChat(leo_chat) && ChatObject.canChangeChatInfo(leo_chat);
+                        editItemVisible = true;
+                        editItem.setIcon(canEdit ? R.drawable.group_edit_profile : R.drawable.msg_info);
+                        editItem.setContentDescription(LocaleController.getString(canEdit ? R.string.Edit : R.string.Info));
+                    }
+                }
+
+                if (imageUpdater != null) {
+                    otherItem.addSubItem(set_as_main,''')
+        print('group and channel header applied')
+        PY
+        python3 "$RUNNER_TEMP/header.py"
     - name: Save app source files
       uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
       with:
