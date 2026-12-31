@@ -2405,6 +2405,12 @@ jobs:
                         gift.particles.draw(canvas, Theme.multAlpha(0xFFFFFFFF, 0.9f), 1f);
                         canvas.restore();
                     }''')
+
+        # the full view scaled the name from its bottom edge, lifting it away from last seen
+        edit(page, 'nameTextView.setPivotY(AndroidUtilities.lerp(0, nameTextView.getMeasuredHeight(), value));',
+             'nameTextView.setPivotY(ProfileHelper.useIosProfileStyle() ? 0 : AndroidUtilities.lerp(0, nameTextView.getMeasuredHeight(), value));')
+        edit(page, 'nameTextView.setPivotY(nameTextView.getMeasuredHeight());',
+             'nameTextView.setPivotY(ProfileHelper.useIosProfileStyle() ? 0 : nameTextView.getMeasuredHeight());', 2)
         print('four changes applied')
         PY
         python3 "$RUNNER_TEMP/four.py"
