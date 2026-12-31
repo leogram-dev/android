@@ -1965,7 +1965,7 @@ jobs:
         
         # pill midway between last seen and the buttons; its glass and content move together
         a = 'final float alpha = Utilities.clamp01((currentHeight) / dp(21));\n        final float scale = bounce.getScale(0.02f);\n'
-        edit(music, a, a + '        if (leo_ios) {\n            canvas.translate(0, -AndroidUtilities.dp(4));\n        }\n')
+        edit(music, a, a + '        if (leo_ios) {\n            canvas.translate(0, -AndroidUtilities.dpf2(6.5f));\n        }\n')
         
         # sparkles stay inside the jelly: drawn before the wobble ends, pulled inward and clipped
         gifts = base + 'Stars/ProfileGiftsView.java'
@@ -2482,6 +2482,20 @@ jobs:
         print('group and channel header applied')
         PY
         python3 "$RUNNER_TEMP/header.py"
+    - name: Thinner info card lines
+      working-directory: worktree
+      run: |
+        cat > "$RUNNER_TEMP/card.py" <<'PY'
+        import sys
+        cell = 'TMessagesProj/src/main/java/org/telegram/ui/Cells/TextDetailCell.java'
+        old = 'canvas.drawRect(dp(18), 0, row.getWidth() - dp(18), Math.max(1, dp(0.66f)), leo_line);'
+        text = open(cell, encoding='utf-8').read()
+        if text.count(old) != 1:
+            sys.exit('::error::info card divider line not found')
+        open(cell, 'w', encoding='utf-8').write(text.replace(old, 'canvas.drawRect(dp(18), 0, row.getWidth() - dp(18), 1, leo_line);'))
+        print('divider lines are 1 pixel')
+        PY
+        python3 "$RUNNER_TEMP/card.py"
     - name: Save app source files
       uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
       with:
