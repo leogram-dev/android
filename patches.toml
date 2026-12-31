@@ -4096,3 +4096,8 @@ message = "Apply advanced filters to main message results and page by the raw cu
 author = "Codex codex@openai.com"
 date = "2026-12-28T09:28:43+03:30"
 message = "Expose local transcription hooks for compatible plugins."
+
+[patches."profile/round-profile-buttons.patch"]
+author = "leogram-dev leogram-dev@users.noreply.github.com"
+date = "2026-12-28T10:05:57+00:00"
+message = "Draw the profile action buttons as circles."
