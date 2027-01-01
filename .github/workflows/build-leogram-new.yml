@@ -1277,6 +1277,286 @@ jobs:
         edit(page, 'final TLRPC.Chat leo_chat =', 'final TLGen_Chat leo_chat =')
         PY
         python3 "$RUNNER_TEMP/b_compile.py"
+    - name: Design part More menu, back arrow and name
+      working-directory: worktree
+      run: |
+        cat > "$RUNNER_TEMP/b_more.py" <<'PY'
+        exec(open(__import__('os').environ['RUNNER_TEMP'] + '/edit.py').read())
+        import re, sys
+        base = 'TMessagesProj/src/main/java/org/telegram/ui/'
+        page = base + 'ProfileActivity.java'
+        item = base + 'ActionBar/ActionBarMenuItem.java'
+        simple = base + 'ActionBar/SimpleActionBarMenuItem.java'
+        def sub(path, pattern, new):
+            text = open(path, encoding='utf-8').read()
+            text, n = re.subn(pattern, lambda m: new, text, flags=re.S)
+            if n != 1:
+                sys.exit(f'::error::{path}: pattern {pattern[:60]!r} found {n}')
+            open(path, 'w', encoding='utf-8').write(text)
+
+        edit(item, '    private View inu_popupAnchor;\n', '''    private View inu_popupAnchor;
+            /** Set for a menu opened from a button in the page: styled before each opening and kept on the screen. */
+            public Runnable leo_beforeShow;
+
+            private void leo_showOnScreen(boolean show, boolean update) {
+                final View anchor = inu_popupAnchor;
+                final View content = popupWindow.getContentView();
+                content.measure(MeasureSpec.makeMeasureSpec(AndroidUtilities.displaySize.x - AndroidUtilities.dp(40), MeasureSpec.AT_MOST),
+                        MeasureSpec.makeMeasureSpec(AndroidUtilities.displaySize.y, MeasureSpec.AT_MOST));
+                final int[] at = new int[2];
+                anchor.getLocationInWindow(at);
+                final int margin = AndroidUtilities.dp(8);
+                final int top = AndroidUtilities.statusBarHeight + margin;
+                final int bottom = anchor.getRootView().getHeight() - AndroidUtilities.navigationBarHeight - margin;
+                final int x = at[0] + (subMenuOpenSide == 1 ? 0 : anchor.getMeasuredWidth() - content.getMeasuredWidth());
+                final int y = Math.max(top, Math.min(at[1], bottom - content.getMeasuredHeight()));
+                if (show) {
+                    popupWindow.showAtLocation(anchor, Gravity.LEFT | Gravity.TOP, x, y);
+                }
+                if (update) {
+                    popupWindow.update(x, y, -1, -1);
+                }
+            }
+        ''')
+        edit(item, '''        if (inu_popupAnchor != null) {
+                    final int x =''', '''        if (inu_popupAnchor != null && leo_beforeShow != null) {
+                    leo_showOnScreen(show, update);
+                    return;
+                }
+                if (inu_popupAnchor != null) {
+                    final int x =''')
+        edit(item, '''        if (!inu_refreshSubItemVisibility()) return;
+                if (popupLayout.getParent() != null) {''', '''        if (!inu_refreshSubItemVisibility()) return;
+                if (leo_beforeShow != null) {
+                    leo_beforeShow.run();
+                }
+                if (popupLayout.getParent() != null) {''')
+        edit(item, '''        popupWindow.startAnimation();
+                if (dimMenu > 0) {''', '''        if (leo_beforeShow != null) {
+                    // the opening animation ends at the current scale: a reused menu must start from its full height
+                    popupLayout.setBackScaleX(1f);
+                    popupLayout.setBackScaleY(1f);
+                    popupLayout.setBackAlpha(255);
+                }
+                popupWindow.startAnimation();
+                if (dimMenu > 0) {''')
+        edit(page, '''        otherItem.setSubMenuDelegate(new ActionBarMenuItem.ActionBarSubMenuItemDelegate() {''',
+             '''        if (ProfileHelper.useIosProfileStyle() && !myProfile) {
+                    otherItem.leo_beforeShow = this::leo_styleMenu;
+                }
+
+                otherItem.setSubMenuDelegate(new ActionBarMenuItem.ActionBarSubMenuItemDelegate() {''')
+        edit(page, '''    private void fixAvatarImageInCenter() {\n''', '''    /** The More menu as the cards: rounded, a little see through, of the profile's colour. */
+            private void leo_styleMenu() {
+                final ActionBarPopupWindow.ActionBarPopupWindowLayout layout = otherItem == null ? null : otherItem.getPopupLayout();
+                if (layout == null) {
+                    return;
+                }
+                final boolean dark = Theme.isCurrentThemeDark();
+                final boolean colored = topView != null && topView.hasColorById;
+                final int fill;
+                final int content;
+                if (colored) {
+                    fill = ColorUtils.blendARGB(topView.color2 | 0xFF000000, 0xFF000000, dark ? 0.45f : 0.15f);
+                    content = 0xFFFFFFFF;
+                } else if (dark) {
+                    final boolean black = ColorUtils.calculateLuminance(getThemedColor(Theme.key_windowBackgroundWhite)) < 0.008;
+                    fill = black ? 0xFF161616 : 0xFF2A2C30;
+                    content = 0xFFFFFFFF;
+                } else {
+                    fill = 0xFFF7F7F9;
+                    content = 0xFF000000;
+                }
+                final GradientDrawable shape = new GradientDrawable();
+                shape.setColor(ColorUtils.setAlphaComponent(fill, 0xE6));
+                shape.setCornerRadius(AndroidUtilities.dp(24));
+                layout.setBackground(new android.graphics.drawable.InsetDrawable(shape, AndroidUtilities.dp(8)) {
+                    @Override
+                    public void setColorFilter(ColorFilter filter) {
+                        // the theme's tint of the old menu background is not for this one
+                    }
+                });
+                final int red = getThemedColor(Theme.key_text_RedRegular);
+                for (int a = 0, N = layout.getItemsCount(); a < N; a++) {
+                    final View child = layout.getItemAt(a);
+                    if (child instanceof ActionBarMenuSubItem) {
+                        final ActionBarMenuSubItem row = (ActionBarMenuSubItem) child;
+                        if (row.getTextView().getCurrentTextColor() != red) {
+                            row.setTextColor(content);
+                            row.setIconColor(content);
+                        }
+                    }
+                }
+            }
+
+            private void fixAvatarImageInCenter() {\n''')
+        edit(item, '    private View inu_popupAnchor;\n', '''    private View inu_popupAnchor;
+            void leo_anchorToSelf() {
+                inu_popupAnchor = this;
+            }
+        ''')
+        edit(simple, '    private boolean leo_popupOnly;\n', '''    private boolean leo_popupOnly;
+            private boolean leo_selfAnchored;
+
+            public void leo_setSelfAnchored(boolean value) {
+                leo_selfAnchored = value;
+            }
+
+            @Override
+            public void toggleSubMenu(View topView, View fromView) {
+                if (leo_selfAnchored) {
+                    leo_anchorToSelf();
+                }
+                super.toggleSubMenu(topView, fromView);
+            }
+        ''')
+        edit(simple, 'return leo_popupOnly ? null :', 'return leo_popupOnly || leo_selfAnchored ? null :')
+        edit(page, '((org.telegram.ui.ActionBar.SimpleActionBarMenuItem) otherItem).leo_setPopupOnly(leo_more);\n',
+             '''((org.telegram.ui.ActionBar.SimpleActionBarMenuItem) otherItem).leo_setPopupOnly(leo_more && chatId == 0);
+                    ((org.telegram.ui.ActionBar.SimpleActionBarMenuItem) otherItem).leo_setSelfAnchored(leo_more && chatId != 0);
+        ''')
+        a = '            simpleActionBar.setBackButtonImage(R.drawable.ic_ab_back);\n'
+        edit(page, a, '''            if (ProfileHelper.useIosProfileStyle()) {
+                        simpleActionBar.setBackButtonDrawable(new LeoBackDrawable());
+                    } else {
+                        simpleActionBar.setBackButtonImage(R.drawable.ic_ab_back);
+                    }
+        ''')
+        edit(page, a, a + '''
+                if (ProfileHelper.useIosProfileStyle() && simpleActionBar.getBackButton() != null) {
+                    simpleActionBar.getBackButton().invalidate();
+                }''')
+        a = '    private void fixAvatarImageInCenter() {\n'
+        edit(page, a, '''    /** White; dark only in a light theme once the header turns into the plain bar over the media. */
+            private class LeoBackDrawable extends android.graphics.drawable.Drawable {
+                private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+                private final Path path = new Path();
+                private int alpha = 255;
+
+                @Override
+                public void draw(Canvas canvas) {
+                    final float plain = Theme.isCurrentThemeDark() ? 0f : Utilities.clamp01(getHeaderButtonsSimpleFactor());
+                    paint.setStyle(Paint.Style.STROKE);
+                    paint.setStrokeCap(Paint.Cap.ROUND);
+                    paint.setStrokeJoin(Paint.Join.ROUND);
+                    paint.setStrokeWidth(AndroidUtilities.dpf2(2.4f));
+                    paint.setColor(ColorUtils.blendARGB(Color.WHITE, getThemedColor(Theme.key_windowBackgroundWhiteBlackText), plain));
+                    paint.setShadowLayer(AndroidUtilities.dpf2(3f), 0, AndroidUtilities.dpf2(0.5f), Theme.multAlpha(0x80000000, 1f - plain));
+                    paint.setAlpha(alpha);
+                    path.rewind();
+                    path.moveTo(AndroidUtilities.dpf2(14f), AndroidUtilities.dpf2(5f));
+                    path.lineTo(AndroidUtilities.dpf2(7.5f), AndroidUtilities.dpf2(12f));
+                    path.lineTo(AndroidUtilities.dpf2(14f), AndroidUtilities.dpf2(19f));
+                    canvas.drawPath(path, paint);
+                }
+
+                @Override
+                public void setAlpha(int alpha) {
+                    this.alpha = alpha;
+                }
+
+                @Override
+                public void setColorFilter(android.graphics.ColorFilter filter) {
+                    // the header tints its icons with the theme: this one stays white
+                }
+
+                @Override
+                public int getOpacity() {
+                    return android.graphics.PixelFormat.TRANSLUCENT;
+                }
+
+                @Override
+                public int getIntrinsicWidth() {
+                    return AndroidUtilities.dp(24);
+                }
+
+                @Override
+                public int getIntrinsicHeight() {
+                    return AndroidUtilities.dp(24);
+                }
+            }
+
+            /** Extra room between the bigger name and the status under it. */
+            private int leo_titleGap(float diff) {
+                return ProfileHelper.useIosProfileStyle() ? AndroidUtilities.dp(3 + 2 * diff) : 0;
+            }
+
+            /** translationX that centres the name over the full photo. */
+            private float leo_centredNameX(float scale) {
+                final float screen = listView.getMeasuredWidth();
+                final float max = ((screen - AndroidUtilities.dp(18)) / scale - screen / 2f) / (1f - scale / 2f);
+                final float width = Math.min(nameTextView.getExactWidth(), max);
+                return screen / 2f - width * scale / 2f - ((FrameLayout.LayoutParams) nameTextView.getLayoutParams()).leftMargin;
+            }
+
+            private float leo_centredOnlineX() {
+                final float screen = listView.getMeasuredWidth();
+                final float padding = hasFallbackPhoto ? 0 : onlineTextView.getPaddingLeft();
+                final float width = Math.min(onlineTextView.getExactWidth(), screen - AndroidUtilities.dp(36));
+                // the rating badge and the photo's mark are added on the left afterwards: half of them back
+                return screen / 2f - padding - width / 2f - ((FrameLayout.LayoutParams) onlineTextView.getLayoutParams()).leftMargin
+                        - (customPhotoOffset + getRatingViewTranslationXOffset()) / 2f;
+            }
+
+        ''' + a)
+        a = 'final float nameTextViewXEnd = AndroidUtilities.dpf2(18f) - ((FrameLayout.LayoutParams) nameTextView.getLayoutParams()).leftMargin;'
+        edit(page, a, '''final float nameTextViewXEnd = ProfileHelper.useIosProfileStyle() ? leo_centredNameX(1.38f)
+                        : AndroidUtilities.dpf2(18f) - ((FrameLayout.LayoutParams) nameTextView.getLayoutParams()).leftMargin;''')
+        a = 'final float onlineTextViewXEnd = AndroidUtilities.dpf2(16f) - ((FrameLayout.LayoutParams) onlineTextView.getLayoutParams()).leftMargin;'
+        edit(page, a, '''final float onlineTextViewXEnd = ProfileHelper.useIosProfileStyle() ? leo_centredOnlineX()
+                        : AndroidUtilities.dpf2(16f) - ((FrameLayout.LayoutParams) onlineTextView.getLayoutParams()).leftMargin;''')
+        edit(page, 'nameTextView.setTranslationX(AndroidUtilities.dpf2(18f) - nameTextView.getLeft());',
+             'nameTextView.setTranslationX(ProfileHelper.useIosProfileStyle() ? leo_centredNameX(1.38f)\n                                : AndroidUtilities.dpf2(18f) - nameTextView.getLeft());')
+        edit(page, 'getOnlineTextViewTranslationXWithOffsets(dpf2(16) - onlineTextView.getLeft(), 0)',
+             'getOnlineTextViewTranslationXWithOffsets(ProfileHelper.useIosProfileStyle() ? leo_centredOnlineX()\n                                : dpf2(16) - onlineTextView.getLeft(), 0)')
+        edit(page, 'AndroidUtilities.dpf2(30f) - nameTextView.getBottom();',
+             'AndroidUtilities.dpf2(ProfileHelper.useIosProfileStyle() ? 36f : 30f) - nameTextView.getBottom();')
+        edit(page, 'dpf2(30f) - nameTextView.getBottom() + additionalTranslationY',
+             'dpf2(ProfileHelper.useIosProfileStyle() ? 36f : 30f) - nameTextView.getBottom() + additionalTranslationY')
+        edit(page, 'nameTextView.setTextSizePx(dp(desu.inugram.helpers.theme.NonIslandHelper.chatElements() ? 18 : 17.5f));',
+             'nameTextView.setTextSizePx(dp(ProfileHelper.useIosProfileStyle() ? 21 : desu.inugram.helpers.theme.NonIslandHelper.chatElements() ? 18 : 17.5f));')
+        edit(page, 'onlineTextView.setTextSizePx(dp(desu.inugram.helpers.theme.NonIslandHelper.chatElements() ? 14 : 13.5f));',
+             'onlineTextView.setTextSizePx(dp(ProfileHelper.useIosProfileStyle() ? 15.5f : desu.inugram.helpers.theme.NonIslandHelper.chatElements() ? 14 : 13.5f));')
+        a = 'onlineY = avatarBottom + dp(24) + (float) Math.floor(11 * AndroidUtilities.density) * diff;'
+        edit(page, a, a[:-1] + ' + leo_titleGap(diff);')
+        a = 'onlineY = avatarBottom + AndroidUtilities.dp(24) + (float) Math.floor(11 * AndroidUtilities.density) * diff;'
+        edit(page, a, a[:-1] + ' + leo_titleGap(diff);')
+        edit(page, 'minNameY + AndroidUtilities.dpf2(22.7f);', 'minNameY + AndroidUtilities.dpf2(22.7f) + leo_titleGap(0f);', 2)
+        edit(page, '    private int leo_titleGap(float diff) {', '''    private float leo_fullNameScale() {
+                return ProfileHelper.useIosProfileStyle() ? 1.2f : 1.38f;
+            }
+
+            private float leo_nameGrow() {
+                return ProfileHelper.useIosProfileStyle() ? 0.2f : 0.12f;
+            }
+
+            /** From the name down to last seen, as in the normal view. */
+            private float leo_nameLift() {
+                return AndroidUtilities.dp(24) + (float) Math.floor(11 * AndroidUtilities.density) + leo_titleGap(1f)
+                        - AndroidUtilities.dp(1.3f) - AndroidUtilities.dp(7);
+            }
+
+            private int leo_titleGap(float diff) {''')
+        edit(page, 'leo_centredNameX(1.38f)', 'leo_centredNameX(leo_fullNameScale())', 2)
+        edit(page, 'AndroidUtilities.lerp(1f + 0.12f * diff, 1.38f, value)', 'AndroidUtilities.lerp(1f + leo_nameGrow() * diff, leo_fullNameScale(), value)', 2)
+        edit(page, '1.12f, diff) : 1.0f + 0.12f * diff;', '1f + leo_nameGrow(), diff) : 1.0f + leo_nameGrow() * diff;')
+        edit(page, 'float nameScale = 1.0f + 0.12f;', 'float nameScale = 1.0f + leo_nameGrow();')
+        for axis in 'XY':
+            edit(page, f'nameTextView.setScale{axis}(1.38f);', f'nameTextView.setScale{axis}(leo_fullNameScale());', 2)
+        edit(page, 'dp(32)) / 1.38f)', 'dp(32)) / leo_fullNameScale())')
+        edit(page, 'final float nameTextViewCx = kx', '''final float nameEndY = ProfileHelper.useIosProfileStyle()
+                        ? newTop + extraHeight - getActionsExtraHeight() - AndroidUtilities.dpf2(10f) - onlineTextView.getBottom() - leo_nameLift()
+                        : nameTextViewYEnd;
+                final float nameTextViewCx = kx''')
+        edit(page, '(nameTextViewYEnd - nameY) / 2f', '(nameEndY - nameY) / 2f')
+        edit(page, 'value * value * nameTextViewYEnd', 'value * value * nameEndY')
+        sub(page, r'nameTextView\.setTranslationY\(newTop \+ h - getActionsExtraHeight\(\)[^\n]*', '''nameTextView.setTranslationY(additionalTranslationY + (ProfileHelper.useIosProfileStyle()
+                                        ? newTop + h - getActionsExtraHeight() - dpf2(10) - onlineTextView.getBottom() - leo_nameLift()
+                                        : newTop + h - getActionsExtraHeight() - dpf2(30f) - nameTextView.getBottom()));''')
+        edit(page, 'final float plain = Theme.isCurrentThemeDark() ? 0f : Utilities.clamp01(getHeaderButtonsSimpleFactor());',
+             'final float plain = Theme.isCurrentThemeDark() || topView != null && topView.hasColorById ? 0f : 1f - Utilities.clamp01(currentExpandAnimatorValue);')
+        PY
+        python3 "$RUNNER_TEMP/b_more.py"
     - name: Save app source files
       uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
       with:
@@ -1288,6 +1568,12 @@ jobs:
           worktree/TMessagesProj/src/main/java/org/telegram/ui/ActionBar/*ActionBar*.java
           worktree/TMessagesProj/src/main/java/org/telegram/ui/Stars/Profile*.java
           worktree/TMessagesProj/src/main/java/org/telegram/ui/Components/blur3/drawable/BlurredBackgroundDrawable.java
+          worktree/TMessagesProj/src/main/java/org/telegram/ui/Stars/GiftBubbleShader.java
+          worktree/TMessagesProj/src/main/res/raw/gift_bubble.agsl
+          worktree/TMessagesProj/src/main/java/org/telegram/ui/Components/ScrollSlidingTextTabStrip.java
+          worktree/TMessagesProj/src/main/java/org/telegram/ui/Components/SharedMediaLayout.java
+          worktree/TMessagesProj/src/main/java/org/telegram/ui/Cells/TextDetailCell.java
+          worktree/TMessagesProj/src/main/java/org/telegram/ui/Cells/AboutLinkCell.java
         if-no-files-found: warn
         retention-days: 3
     - name: Compute build info
