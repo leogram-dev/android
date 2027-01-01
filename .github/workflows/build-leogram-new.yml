@@ -1261,6 +1261,22 @@ jobs:
         print('divider lines are 1 pixel')
         PY
         python3 "$RUNNER_TEMP/b_card.py"
+    - name: Design part compile fixes
+      working-directory: worktree
+      run: |
+        cat > "$RUNNER_TEMP/b_compile.py" <<'PY'
+        exec(open(__import__('os').environ['RUNNER_TEMP'] + '/edit.py').read())
+        page = 'TMessagesProj/src/main/java/org/telegram/ui/ProfileActivity.java'
+        a = '    private void fixAvatarImageInCenter() {\n'
+        edit(page, a, '''    /** The small round photo's size in dp. */
+            private int leo_avatarDp() {
+                return ProfileHelper.useIosProfileStyle() ? 120 : 96;
+            }
+
+        ''' + a)
+        edit(page, 'final TLRPC.Chat leo_chat =', 'final TLGen_Chat leo_chat =')
+        PY
+        python3 "$RUNNER_TEMP/b_compile.py"
     - name: Save app source files
       uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
       with:
