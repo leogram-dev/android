@@ -1989,6 +1989,92 @@ jobs:
         ''')
         PY
         python3 "$RUNNER_TEMP/b_drag2.py"
+    - name: Design part full colour and see-through cards
+      working-directory: worktree
+      run: |
+        cat > "$RUNNER_TEMP/b_colour.py" <<'PY'
+        import re
+        exec(open(__import__('os').environ['RUNNER_TEMP'] + '/edit.py').read())
+        page = 'TMessagesProj/src/main/java/org/telegram/ui/ProfileActivity.java'
+
+        # 1. the profile's colour fills the whole screen
+        a = '                grayPaint.setColor(Theme.multAlpha(getThemedColor(Theme.key_windowBackgroundGray), Math.min(1f, transition)));\n'
+        edit(page, a, '                grayPaint.setColor(Theme.multAlpha(leo_fullColor() ? topView.color1 : getThemedColor(Theme.key_windowBackgroundGray), Math.min(1f, transition)));\n')
+
+        # 2. see-through cards with rounder corners, only on a coloured profile
+        a = '        listView.applyPaddingToSections = false;\n'
+        edit(page, a, a + '''        if (ProfileHelper.useIosProfileStyle()) {
+                    listView.sectionRadius = dp(22);
+                    final Paint leo_cardPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+                    final Path leo_cardPath = new Path();
+                    final float[] leo_radii = new float[8];
+                    listView.drawSectionBackground = (leo_c, leo_r, leo_top, leo_bottom, leo_a) -> {
+                        if (!leo_fullColor()) {
+                            listView.drawBackgroundRect(leo_c, leo_r, leo_top, leo_bottom, leo_a);
+                            return;
+                        }
+                        leo_cardPaint.setColor(Theme.multAlpha(0x2A000000, leo_a));
+                        leo_radii[0] = leo_radii[1] = leo_radii[2] = leo_radii[3] = leo_top;
+                        leo_radii[4] = leo_radii[5] = leo_radii[6] = leo_radii[7] = leo_bottom;
+                        leo_cardPath.rewind();
+                        leo_cardPath.addRoundRect(leo_r, leo_radii, Path.Direction.CW);
+                        leo_c.drawPath(leo_cardPath, leo_cardPaint);
+                    };
+                }
+        ''')
+
+        # 3. white text on the cards
+        a = '    private class ListAdapter extends RecyclerListView.SelectionAdapter {\n'
+        edit(page, a, '''    private boolean leo_fullColor() {
+                return ProfileHelper.useIosProfileStyle() && topView != null && topView.hasColorById;
+            }
+
+            private final Theme.ResourcesProvider leo_cards = new Theme.ResourcesProvider() {
+                @Override
+                public int getColor(int key) {
+                    if (leo_fullColor()) {
+                        if (key == Theme.key_windowBackgroundWhiteBlackText || key == Theme.key_windowBackgroundWhiteBlueText
+                                || key == Theme.key_windowBackgroundWhiteBlueText2 || key == Theme.key_windowBackgroundWhiteBlueText4
+                                || key == Theme.key_windowBackgroundWhiteBlueHeader || key == Theme.key_windowBackgroundWhiteLinkText
+                                || key == Theme.key_windowBackgroundWhiteValueText || key == Theme.key_windowBackgroundWhiteBlueIcon
+                                || key == Theme.key_chats_name) {
+                            return 0xFFFFFFFF;
+                        }
+                        if (key == Theme.key_windowBackgroundWhiteGrayText || key == Theme.key_windowBackgroundWhiteGrayText2
+                                || key == Theme.key_windowBackgroundWhiteGrayText3 || key == Theme.key_windowBackgroundWhiteGrayText4
+                                || key == Theme.key_windowBackgroundWhiteGrayIcon || key == Theme.key_chats_message
+                                || key == Theme.key_chats_date) {
+                            return 0xB3FFFFFF;
+                        }
+                    }
+                    return ProfileActivity.this.getThemedColor(key);
+                }
+            };
+
+        ''' + a)
+
+        # the rows of the cards take their colours from it
+        text = open(page, encoding='utf-8').read()
+        start = text.index('    private class ListAdapter extends RecyclerListView.SelectionAdapter {')
+        a1 = text.index('public RecyclerView.ViewHolder onCreateViewHolder(', start)
+        a2 = text.index('public void onBindViewHolder(', a1)
+        a3 = text.index('public boolean isEnabled(', a2)
+        created = re.sub(r'\bresourcesProvider\b', 'leo_cards', text[a1:a2])
+        bound = re.sub(r'(?<![\w.])getThemedColor\(', 'leo_cards.getColor(', text[a2:a3])
+        open(page, 'w', encoding='utf-8').write(text[:a1] + created + bound + text[a3:])
+        PY
+        python3 "$RUNNER_TEMP/b_colour.py"
+    - name: Design part gift bubbles on this phone
+      working-directory: worktree
+      run: |
+        cat > "$RUNNER_TEMP/b_bub.py" <<'PY'
+        exec(open(__import__('os').environ['RUNNER_TEMP'] + '/edit.py').read())
+        gifts = 'TMessagesProj/src/main/java/org/telegram/ui/Stars/ProfileGiftsView.java'
+        # with iOS style on, draw the bubbles on mid-range phones too (Android 13+ is still needed)
+        edit(gifts, 'Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && SharedConfig.getDevicePerformanceClass() >= SharedConfig.PERFORMANCE_CLASS_HIGH;',
+             'Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && (SharedConfig.getDevicePerformanceClass() >= SharedConfig.PERFORMANCE_CLASS_HIGH\n                || desu.inugram.helpers.profile.ProfileHelper.useIosProfileStyle());')
+        PY
+        python3 "$RUNNER_TEMP/b_bub.py"
     - name: Save app source files
       uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
       with:
