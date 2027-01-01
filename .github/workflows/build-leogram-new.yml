@@ -1557,6 +1557,134 @@ jobs:
              'final float plain = Theme.isCurrentThemeDark() || topView != null && topView.hasColorById ? 0f : 1f - Utilities.clamp01(currentExpandAnimatorValue);')
         PY
         python3 "$RUNNER_TEMP/b_more.py"
+    - name: Design part card order, font and gifts
+      working-directory: worktree
+      run: |
+        cat > "$RUNNER_TEMP/b_last.py" <<'PY'
+        exec(open(__import__('os').environ['RUNNER_TEMP'] + '/edit.py').read())
+        base = 'TMessagesProj/src/main/java/org/telegram/ui/'
+        page = base + 'ProfileActivity.java'
+        gifts = base + 'Stars/ProfileGiftsView.java'
+        # 4. info card order: mobile, username, birthday, bio, hours, location, id
+        a = '''                if (actionsView == null && userId != getUserConfig().getClientUserId()) {
+                            notificationsRow'''
+        edit(page, a, '''                if (ProfileHelper.useIosProfileStyle()) {
+                            leo_orderInfoRows();
+                        }
+        ''' + a)
+        a = '    private void fixAvatarImageInCenter() {\n'
+        edit(page, a, '''    /** The same places in the list, filled in the wanted order. */
+            private void leo_orderInfoRows() {
+                final int[] rows = {phoneRow, usernameRow, birthdayRow, userInfoRow, bizHoursRow, bizLocationRow,
+                        inu_idRow, inu_regDateRow, inu_restrictionsRow, noteRow};
+                final int[] places = new int[rows.length];
+                int count = 0;
+                for (int row : rows) {
+                    if (row >= 0) places[count++] = row;
+                }
+                java.util.Arrays.sort(places, 0, count);
+                int next = 0;
+                for (int i = 0; i < rows.length; i++) {
+                    if (rows[i] >= 0) rows[i] = places[next++];
+                }
+                phoneRow = rows[0];
+                usernameRow = rows[1];
+                birthdayRow = rows[2];
+                userInfoRow = rows[3];
+                bizHoursRow = rows[4];
+                bizLocationRow = rows[5];
+                inu_idRow = rows[6];
+                inu_regDateRow = rows[7];
+                inu_restrictionsRow = rows[8];
+                noteRow = rows[9];
+            }
+
+        ''' + a)
+        # 3. every text on the profile in the app's font
+        a = '        ViewCompat.setOnApplyWindowInsetsListener(fragmentView, this::onApplyWindowInsets);\n'
+        edit(page, a, '''        if (ProfileHelper.useIosProfileStyle()) {
+                    final View leo_root = fragmentView;
+                    leo_root.getViewTreeObserver().addOnPreDrawListener(() -> {
+                        leo_applyFont(leo_root);
+                        return true;
+                    });
+                }
+        ''' + a)
+        a = '    private void fixAvatarImageInCenter() {\n'
+        edit(page, a, '''    private static void leo_applyFont(View view) {
+                final Typeface font = desu.inugram.helpers.font.FontHelper.leoRegular();
+                if (font == null) {
+                    return;
+                }
+                if (view instanceof TextView) {
+                    if (leo_needsFont(((TextView) view).getTypeface(), font)) {
+                        ((TextView) view).setTypeface(font);
+                    }
+                } else if (view instanceof AnimatedTextView) {
+                    if (leo_needsFont(((AnimatedTextView) view).getPaint().getTypeface(), font)) {
+                        ((AnimatedTextView) view).setTypeface(font);
+                    }
+                } else if (view instanceof ViewGroup) {
+                    final ViewGroup group = (ViewGroup) view;
+                    for (int i = 0; i < group.getChildCount(); i++) {
+                        leo_applyFont(group.getChildAt(i));
+                    }
+                }
+            }
+
+            /** Bold text already has the app's font; monospace stays as it is. */
+            private static boolean leo_needsFont(Typeface current, Typeface font) {
+                return current == null || current != font && current != AndroidUtilities.bold()
+                        && current != Typeface.MONOSPACE && current.getWeight() < 500;
+            }
+
+        ''' + a)
+        a = '            textDrawable = new AnimatedTextView.AnimatedTextDrawable();\n'
+        font = 'desu.inugram.helpers.font.FontHelper.leoRegular()'
+        edit(page, a, a + '            if (ProfileHelper.useIosProfileStyle() && ' + font + ' != null) {\n                textDrawable.setTypeface(' + font + ');\n            }\n')
+        # 5. gift bubbles for every profile that shows gifts: pinned first, else other collectibles, else plain gifts
+        a = '        boolean changed = false;\n        if (gifts.size() != oldGifts.size()) {\n'
+        edit(gifts, a, '''        if (desu.inugram.helpers.profile.ProfileHelper.useIosProfileStyle() && list != null && gifts.isEmpty()) {
+                    for (int pass = 0; pass < 2 && gifts.isEmpty(); pass++) {
+                        for (int i = 0; i < list.gifts.size() && gifts.size() < maxCount; i++) {
+                            final TLGen_SavedStarGift savedGift = list.gifts.get(i);
+                            if (savedGift.unsaved || savedGift.gift == null) continue;
+                            final Gift gift;
+                            if (pass == 0 && savedGift.gift instanceof TL_stars.TL_starGiftUnique) {
+                                gift = new Gift((TL_stars.TL_starGiftUnique) savedGift.gift);
+                            } else if (pass == 1 && savedGift.gift instanceof TL_stars.TL_starGift && ((TL_stars.TL_starGift) savedGift.gift).getDocument() != null) {
+                                gift = new Gift(savedGift.gift.id, ((TL_stars.TL_starGift) savedGift.gift).getDocument());
+                            } else {
+                                continue;
+                            }
+                            if (!giftIds.contains(gift.id)) {
+                                gifts.add(gift);
+                                giftIds.add(gift.id);
+                            }
+                        }
+                    }
+                }
+
+        ''' + a)
+        a = '        public Gift(TLRPC.TL_emojiStatusCollectible status) {\n'
+        edit(gifts, a, '''        /** A gift that is not a collectible has no colours of its own: gold. */
+                public Gift(long giftId, TLRPC.Document sticker) {
+                    id = giftId;
+                    document = sticker;
+                    documentId = sticker.id;
+                    color = 0xFFE8B64C;
+                    slug = null;
+                    patternDocument = null;
+                    initParticles();
+                }
+
+        ''' + a)
+        a = '        Browser.openUrl(getContext(), "https://t.me/nft/" + gift.slug);\n'
+        edit(gifts, a, '        if (gift.slug == null) {\n            return;\n        }\n' + a)
+        edit(page, 'useIosProfileStyle() ? 21 : desu', 'useIosProfileStyle() ? 23.5f : desu')
+        edit(page, 'giftsView.setBubbles(newDesign);', 'giftsView.setBubbles(newDesign || ProfileHelper.useIosProfileStyle());')
+        PY
+        python3 "$RUNNER_TEMP/b_last.py"
     - name: Save app source files
       uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
       with:
