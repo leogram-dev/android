@@ -1,0 +1,1333 @@
+name: Build Leogram new
+on:
+  workflow_dispatch: null
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+    - name: Free disk space
+      uses: jlumbroso/free-disk-space@54081f138730dfa15788a46383842cd2f914a1be
+      with:
+        tool-cache: false
+        android: false
+        dotnet: true
+        haskell: true
+        large-packages: false
+        swap-storage: true
+    - name: Add swap
+      run: |
+        sudo fallocate -l 10G /inu-swapfile
+        sudo chmod 600 /inu-swapfile
+        sudo mkswap /inu-swapfile
+        sudo swapon /inu-swapfile
+        free -h
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        fetch-depth: 0
+    - name: Add the iOS profile style setting
+      run: |
+        cat > "$RUNNER_TEMP/edit.py" <<'PY'
+        import sys
+        def edit(path, old, new, count=1):
+            s = open(path, encoding='utf-8').read()
+            found = s.count(old)
+            if found != count:
+                sys.exit(f'::error::{path}: expected {count} of {old!r}, found {found}')
+            open(path, 'w', encoding='utf-8').write(s.replace(old, new))
+        PY
+        cat > "$RUNNER_TEMP/settings.py" <<'PY'
+        exec(open(__import__('os').environ['RUNNER_TEMP'] + '/edit.py').read())
+        a = '    @JvmField val MATERIAL_PROFILE_ACTIONS = flag("material_profile_actions")\n'
+        edit('src/fork/InuConfig.kt', a, a + '    @JvmField val IOS_PROFILE_STYLE = flag("ios_profile_style")\n')
+        a = '    fun useMaterialProfileActions(): Boolean = InuConfig.MATERIAL_PROFILE_ACTIONS.value\n'
+        edit('src/fork/helpers/profile/ProfileHelper.kt', a,
+             a + '\n    @JvmStatic\n    fun useIosProfileStyle(): Boolean = InuConfig.IOS_PROFILE_STYLE.value\n')
+        a = '            toggle(InuConfig.PROFILE_PHOTO_GRADIENT_FADE, R.string.InuProfilePhotoGradientFade)\n'
+        edit('src/fork/ui/settings/schemas/AppearanceSchemas.kt', a,
+             '            toggle(InuConfig.IOS_PROFILE_STYLE, R.string.InuIosProfileStyle)\n' + a)
+        edit('src/res/values/strings_inu.xml', '</resources>',
+             '    <string name="InuIosProfileStyle">iOS profile design</string>\n'
+             '    <string name="InuIosProfileStyleInfo">Round glass buttons on profiles</string>\n</resources>')
+        edit('src/res/values/strings_inu.xml', '</resources>', '    <string name="InuProfileMore">More</string>\n</resources>')
+        dot = 'M%s,12a2,2 0,1 0,4 0a2,2 0,1 0,-4 0z'
+        open('src/res/drawable/leo_profile_more.xml', 'w').write(
+            '<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" '
+            'android:viewportWidth="24" android:viewportHeight="24">\n    <path android:fillColor="#FFFFFFFF" android:pathData="'
+            + ''.join(dot % x for x in (3, 10, 17)) + '"/>\n</vector>\n')
+
+        # the app's own font, for plain text that does not pick it up by itself
+        a = '    @JvmStatic\n    fun getEmojiScale(): Float = emojiScale\n'
+        edit('src/fork/helpers/font/FontHelper.kt', a,
+             '    private var leoRegular: Typeface? = null\n\n'
+             '    /** One instance of the chosen font, or null when no custom font is set. */\n'
+             '    @JvmStatic\n'
+             '    fun leoRegular(): Typeface? {\n'
+             '        if (getAppliedMode() !is FontMode.Custom || Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return null\n'
+             '        return leoRegular ?: resolve(400, false).also { leoRegular = it }\n'
+             '    }\n\n' + a)
+        PY
+        python3 "$RUNNER_TEMP/settings.py"
+    - name: Configure git identity
+      run: |
+        git config --global user.email ci@entinygram
+        git config --global user.name 'entinygram ci'
+    - uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6
+      with:
+        distribution: temurin
+        java-version: 21
+    - name: Set up ccache
+      uses: hendrikmuhs/ccache-action@f09c25b45002a07be2955cbe52e8cee55643f89d
+      with:
+        append-timestamp: true
+        key: ${{ runner.os }}-ndk-27.2-arm64-release
+        restore-keys: |
+          ${{ runner.os }}-ndk-27.2-arm64-release
+          ${{ runner.os }}-ndk-27.2-
+          ${{ runner.os }}-
+        max-size: 5G
+        verbose: 2
+        save: true
+    - name: Cache project tools
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      with:
+        path: |
+          ~/.cargo/registry
+          tools/entiny/target
+          engine/target
+        key: ${{ runner.os }}-entiny-${{ hashFiles('tools/entiny/Cargo.lock') }}-${{ hashFiles('tools/entiny/src/**') }}
+        restore-keys: |
+          ${{ runner.os }}-entiny-${{ hashFiles('tools/entiny/Cargo.lock') }}-
+          ${{ runner.os }}-entiny-
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        repository: entinyGram/engine
+        path: engine
+        persist-credentials: false
+        sparse-checkout-cone-mode: false
+        sparse-checkout: |
+          /Cargo.toml
+          /Cargo.lock
+          /tools/src/
+          /bridge/
+          /scanner/host/
+          /inugram/types/grants.json
+          /inugram/types/package.json
+          /exteragram/manifest/
+          /exteragram/overlay/strings/
+          /exteragram/overlay/res/drawable/inu_engine_*.xml
+          /exteragram/overlay/engine/java/de/robv/android/xposed/
+          /exteragram/overlay/src/fork/helpers/plugins/PythonEngineBridge.kt
+          /exteragram/overlay/src/fork/ui/settings/PythonGrantRow.kt
+    - name: Prepare the plugin bridge
+      run: |
+        cargo entiny setup --ci
+        cargo run --locked --manifest-path engine/Cargo.toml -- bridge trust
+        cargo run --locked --manifest-path engine/Cargo.toml -- bridge check-boundary
+        cargo entiny prepare-host --apply --fetch
+    - name: Put in my app name and keys
+      env:
+        API_ID: ${{ secrets.TELEGRAM_API_ID }}
+        API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
+      run: |
+        set -euo pipefail
+        [ -n "$API_ID" ] && [ -n "$API_HASH" ] || { echo "::error::Telegram secrets missing"; exit 1; }
+        cd worktree
+        echo ZGlmZiAtLWdpdCBhL1RNZXNzYWdlc1Byb2ovc3JjL21haW4vamF2YS9vcmcvdGVsZWdyYW0vdWkvQ29tcG9uZW50cy9Qcm9maWxlQWN0aW9uc1ZpZXcuamF2YSBiL1RNZXNzYWdlc1Byb2ovc3JjL21haW4vamF2YS9vcmcvdGVsZWdyYW0vdWkvQ29tcG9uZW50cy9Qcm9maWxlQWN0aW9uc1ZpZXcuamF2YQppbmRleCBjMThiM2FlLi5mYTVkOTA4IDEwMDY0NAotLS0gYS9UTWVzc2FnZXNQcm9qL3NyYy9tYWluL2phdmEvb3JnL3RlbGVncmFtL3VpL0NvbXBvbmVudHMvUHJvZmlsZUFjdGlvbnNWaWV3LmphdmEKKysrIGIvVE1lc3NhZ2VzUHJvai9zcmMvbWFpbi9qYXZhL29yZy90ZWxlZ3JhbS91aS9Db21wb25lbnRzL1Byb2ZpbGVBY3Rpb25zVmlldy5qYXZhCkBAIC0zMzEsNiArMzMxLDcgQEAgcHVibGljIGNsYXNzIFByb2ZpbGVBY3Rpb25zVmlldyBleHRlbmRzIFZpZXcgewogICAgICAgICAgICAgKTsKICAgICAgICAgICAgIGlmIChnbGFzc0ZhY3RvcnkgIT0gbnVsbCkgewogICAgICAgICAgICAgICAgIGRyYXdHbGFzcyhjYW52YXMsIEFuZHJvaWRVdGlsaXRpZXMucmVjdFRtcCwgciwgYWN0aW9uLmdldEFscGhhKCkgKiBhbHBoYUZyYWN0aW9uMSk7CisgICAgICAgICAgICAgICAgbGVvX2RyYXdSaW0oY2FudmFzLCBBbmRyb2lkVXRpbGl0aWVzLnJlY3RUbXAsIHIsIGFjdGlvbi5nZXRBbHBoYSgpICogYWxwaGFGcmFjdGlvbjEpOwogICAgICAgICAgICAgICAgIGNvbnRpbnVlOwogICAgICAgICAgICAgfQogICAgICAgICAgICAgaW50IHdhc0FscGhhID0gcGFpbnQuZ2V0QWxwaGEoKTsKQEAgLTM0OCw2ICszNDksNyBAQCBwdWJsaWMgY2xhc3MgUHJvZmlsZUFjdGlvbnNWaWV3IGV4dGVuZHMgVmlldyB7CiAgICAgICAgICAgICAgICAgc2hhZGVyUGFpbnQuc2V0QWxwaGEod2FzQWxwaGEyKTsKICAgICAgICAgICAgIH0KICAgICAgICAgICAgIHBhaW50LnNldEFscGhhKHdhc0FscGhhKTsKKyAgICAgICAgICAgIGxlb19kcmF3UmltKGNhbnZhcywgQW5kcm9pZFV0aWxpdGllcy5yZWN0VG1wLCByLCBhY3Rpb24uZ2V0QWxwaGEoKSAqIGFscGhhRnJhY3Rpb24xKTsKICAgICAgICAgfQogICAgICAgICBoaWRlVW51c2VkR2xhc3MoKTsKIApAQCAtMzU5LDYgKzM2MSwzOSBAQCBwdWJsaWMgY2xhc3MgUHJvZmlsZUFjdGlvbnNWaWV3IGV4dGVuZHMgVmlldyB7CiAgICAgICAgIH0KICAgICB9CiAKKyAgICBwcml2YXRlIGZpbmFsIFBhaW50IGxlb19maWxsID0gbmV3IFBhaW50KFBhaW50LkFOVElfQUxJQVNfRkxBRyk7CisgICAgcHJpdmF0ZSBmaW5hbCBQYWludCBsZW9fcmltID0gbmV3IFBhaW50KFBhaW50LkFOVElfQUxJQVNfRkxBRyk7CisgICAgcHJpdmF0ZSBmaW5hbCBNYXRyaXggbGVvX21hdHJpeCA9IG5ldyBNYXRyaXgoKTsKKyAgICBwcml2YXRlIGZpbmFsIFJlY3RGIGxlb19yZWN0ID0gbmV3IFJlY3RGKCk7CisgICAgcHJpdmF0ZSBTaGFkZXIgbGVvX3NoYWRlcjsKKworICAgIC8qKiBBIGxpZ2h0IHRpbnQgYW5kIGEgYnJpZ2h0IGVkZ2UsIHN0cm9uZ2VzdCBhdCB0aGUgdG9wIGxlZnQsIGxpa2UgaU9TIGdsYXNzLiAqLworICAgIHByaXZhdGUgdm9pZCBsZW9fZHJhd1JpbShDYW52YXMgY2FudmFzLCBSZWN0RiByZWN0LCBmbG9hdCByYWRpdXMsIGZsb2F0IGFscGhhKSB7CisgICAgICAgIGlmICghaW51X21hdGVyaWFsTGF5b3V0KSB7CisgICAgICAgICAgICByZXR1cm47CisgICAgICAgIH0KKyAgICAgICAgbGVvX2ZpbGwuc2V0Q29sb3IoQ29sb3IuV0hJVEUpOworICAgICAgICBsZW9fZmlsbC5zZXRBbHBoYSgoaW50KSAoMjggKiBhbHBoYSkpOworICAgICAgICBjYW52YXMuZHJhd1JvdW5kUmVjdChyZWN0LCByYWRpdXMsIHJhZGl1cywgbGVvX2ZpbGwpOworCisgICAgICAgIGlmIChsZW9fc2hhZGVyID09IG51bGwpIHsKKyAgICAgICAgICAgIGxlb19zaGFkZXIgPSBuZXcgYW5kcm9pZC5ncmFwaGljcy5MaW5lYXJHcmFkaWVudCgwLCAwLCAxLCAxLAorICAgICAgICAgICAgICAgICAgICBuZXcgaW50W117MHhDQ0ZGRkZGRiwgMHgxNEZGRkZGRiwgMHgxNEZGRkZGRiwgMHg4MEZGRkZGRn0sCisgICAgICAgICAgICAgICAgICAgIG5ldyBmbG9hdFtdezBmLCAwLjM4ZiwgMC42NmYsIDFmfSwgU2hhZGVyLlRpbGVNb2RlLkNMQU1QKTsKKyAgICAgICAgICAgIGxlb19yaW0uc2V0U3R5bGUoUGFpbnQuU3R5bGUuU1RST0tFKTsKKyAgICAgICAgICAgIGxlb19yaW0uc2V0U2hhZGVyKGxlb19zaGFkZXIpOworICAgICAgICB9CisgICAgICAgIGZpbmFsIGZsb2F0IHN0cm9rZSA9IEFuZHJvaWRVdGlsaXRpZXMuZHBmMigxLjJmKTsKKyAgICAgICAgbGVvX21hdHJpeC5zZXRTY2FsZShyZWN0LndpZHRoKCksIHJlY3QuaGVpZ2h0KCkpOworICAgICAgICBsZW9fbWF0cml4LnBvc3RUcmFuc2xhdGUocmVjdC5sZWZ0LCByZWN0LnRvcCk7CisgICAgICAgIGxlb19zaGFkZXIuc2V0TG9jYWxNYXRyaXgobGVvX21hdHJpeCk7CisgICAgICAgIGxlb19yaW0uc2V0U3Ryb2tlV2lkdGgoc3Ryb2tlKTsKKyAgICAgICAgbGVvX3JpbS5zZXRBbHBoYSgoaW50KSAoMHhGRiAqIGFscGhhKSk7CisgICAgICAgIGxlb19yZWN0LnNldChyZWN0KTsKKyAgICAgICAgbGVvX3JlY3QuaW5zZXQoc3Ryb2tlIC8gMmYsIHN0cm9rZSAvIDJmKTsKKyAgICAgICAgY2FudmFzLmRyYXdSb3VuZFJlY3QobGVvX3JlY3QsIHJhZGl1cywgcmFkaXVzLCBsZW9fcmltKTsKKyAgICB9CisKICAgICBwdWJsaWMgdm9pZCBzdG9wTG9hZGluZyhpbnQga2V5KSB7CiAgICAgICAgIHN0b3BMb2FkaW5nKGZpbmQoa2V5KSk7CiAgICAgfQo= | base64 -d > "$RUNNER_TEMP/glass.patch"
+        git apply "$RUNNER_TEMP/glass.patch"
+        cat > "$RUNNER_TEMP/java.py" <<'PY'
+        exec(open(__import__('os').environ['RUNNER_TEMP'] + '/edit.py').read())
+        base = 'TMessagesProj/src/main/java/org/telegram/ui/'
+        view = base + 'Components/ProfileActionsView.java'
+        page = base + 'ProfileActivity.java'
+        helper = 'desu.inugram.helpers.profile.ProfileHelper.'
+        a = '    private final boolean inu_materialLayout;\n'
+        edit(view, a, a + '    private final boolean inu_iosStyle;\n')
+        a = 'inu_materialLayout = ' + helper + 'useMaterialProfileActions();'
+        edit(view, a, 'inu_iosStyle = ' + helper + 'useIosProfileStyle();\n        inu_materialLayout = inu_iosStyle || ' + helper + 'useMaterialProfileActions();')
+        a = '        return inu_materialLayout ? Math.min(width, dpf2(112)) : width;'
+        edit(view, a, '        if (inu_iosStyle) {\n            return Math.min(width, dpf2(56) + w * 0.07f - betweenPadding);\n        }\n' + a)
+        a = 'out.inset(Math.max(0f, (out.width() - out.height()) / 2f), 0f);'
+        edit(view, a, 'if (inu_iosStyle) ' + a)
+        edit(view, 'return dp(inu_materialLayout ? 26 : 16);', 'return dp(inu_iosStyle ? 28 : inu_materialLayout ? 26 : 16);')
+        a = '        if (!inu_materialLayout) {\n            return;\n        }\n        leo_fill'
+        edit(view, a, a.replace('inu_materialLayout', 'inu_iosStyle'))
+        a = '= ProfileHelper.useMaterialProfileActions();'
+        edit(page, a, '= ProfileHelper.useMaterialProfileActions() || ProfileHelper.useIosProfileStyle();', 2)
+        edit(page, 'inu_materialProfileActions ? 94 : 74', 'inu_materialProfileActions ? (ProfileHelper.useIosProfileStyle() ? 98 : 94) : 74', 2)
+        a = '        final int textColor = ColorUtils.blendARGB(Color.BLACK, Color.WHITE, useFilledWhiteIcon);\n'
+        edit(view, a, '        if (inu_iosStyle && !Theme.isCurrentThemeDark() && !hasColorById) {\n            useFilledWhiteIcon = 0f;\n        }\n' + a)
+        item = base + 'ActionBar/SimpleActionBarMenuItem.java'
+
+        # 1. More as the last button; users get message, mute, call, More
+        a = '    public static final int KEY_QR = 100; // inu\n'
+        edit(view, a, a + '    public static final int KEY_MORE = 101;\n')
+        a = '        QR(R.string.QrCode, R.drawable.header_qr_24, R.drawable.outline_header_qr_24, R.drawable.entiny_qr_code);\n'
+        edit(view, a, a.replace(');\n', '),\n') +
+             '        MORE(R.string.InuProfileMore, R.drawable.leo_profile_more, R.drawable.leo_profile_more, R.drawable.leo_profile_more);\n')
+        a = '''                insertIfAvailable(out, KEY_VIDEO);
+                        insertIfNotAvailable(out, KEY_GIFT, KEY_VIDEO);
+        '''
+        edit(view, a, '''                if (inu_iosStyle) {
+                            insertIfNotAvailable(out, KEY_GIFT, KEY_CALL);
+                        } else {
+                            insertIfAvailable(out, KEY_VIDEO);
+                            insertIfNotAvailable(out, KEY_GIFT, KEY_VIDEO);
+                        }
+        ''')
+        a = '        AndroidUtilities.runOnUIThread(() -> {\n            int oldCount = activeCount;\n'
+        edit(view, a, '        if (inu_iosStyle) {\n            out.add(getOrCreate(KEY_MORE));\n        }\n\n' + a)
+        a = '''            case KEY_NOTIFICATION:
+                        newAction = new Action();
+        '''
+        edit(view, a, '''            case KEY_MORE:
+                        newAction = new Action(ActionButton.MORE);
+                        break;
+        ''' + a)
+
+        # 2 and 3. More opens the old three-dots menu (with Video in it); the dots themselves go
+        a = '    private boolean shown = true;\n'
+        edit(item, a, a + '''    private boolean leo_popupOnly;
+
+            /** No button in the header: the menu only opens as a popup from somewhere else. */
+            public void leo_setPopupOnly(boolean value) {
+                leo_popupOnly = value;
+                if (value) {
+                    setShown(false, false);
+                }
+            }
+        ''')
+        a = '    public void setShown(boolean shown, boolean animated) {\n'
+        edit(item, a, a + '        shown = shown && !leo_popupOnly;\n')
+        edit(item, '        return parentMenu.parentBar.getMenuOverlay();',
+             '        return leo_popupOnly ? null : parentMenu.parentBar.getMenuOverlay();')
+        a = '        otherItem.removeAllSubItems();\n        animatingItem = null;\n'
+        edit(page, a, a + '''        final boolean leo_more = ProfileHelper.useIosProfileStyle() && actionsView != null && !myProfile;
+                if (otherItem instanceof org.telegram.ui.ActionBar.SimpleActionBarMenuItem) {
+                    ((org.telegram.ui.ActionBar.SimpleActionBarMenuItem) otherItem).leo_setPopupOnly(leo_more);
+                }
+        ''')
+        a = '                    videoCallItemVisible = userInfo.video_calls_available;\n'
+        edit(page, a, a + '''                    if (leo_more && videoCallItemVisible) {
+                                otherItem.addSubItem(video_call_item, R.drawable.profile_video, LocaleController.getString(R.string.VideoCall));
+                            }
+        ''')
+        a = '                    case ProfileActionsView.KEY_GIFT:\n'
+        edit(page, a, '''                    case ProfileActionsView.KEY_MORE:
+                                if (otherItem != null) {
+                                    otherItem.inu_toggleSubMenuFrom(actionsView);
+                                }
+                                break;
+        ''' + a)
+
+        PY
+        python3 "$RUNNER_TEMP/java.py"
+        F=$(grep -rl --include=BuildVars.java 'APP_HASH' TMessagesProj/src/main/java)
+        sed -i -E "s/(int APP_ID = )[0-9]+;/\1$API_ID;/; s/(String APP_HASH = )\"[^\"]*\";/\1\"$API_HASH\";/" "$F"
+        grep -q "APP_ID = $API_ID;" "$F"
+        grep -q "APP_HASH = \"$API_HASH\";" "$F"
+        grep -rl 'ua.entaytion.entinygram"' --include=*.gradle . | xargs sed -i 's/applicationId = "ua.entaytion.entinygram"/applicationId = "dev.leogram.app.test"/g'
+        grep -rq 'applicationId = "dev.leogram.app.test"' --include=*.gradle .
+        grep -rlE '>entinyGram( Beta)?</string>' --include=strings*.xml TMessagesProj* | xargs sed -i -E 's/(name="AppName(Beta)?">)entinyGram( Beta)?</\1Leogram New\3</g'
+        J='{"project_info": {"project_number": "123456789012", "project_id": "leogram-test", "storage_bucket": "leogram-test.appspot.com"}, "client": [{"client_info": {"mobilesdk_app_id": "1:123456789012:android:0123456789abcdef", "android_client_info": {"package_name": "dev.leogram.app.test"}}, "oauth_client": [], "api_key": [{"current_key": "AIza00000000000000000000000000000000000"}], "services": {}}], "configuration_version": "1"}'
+        echo "$J" > TMessagesProj/google-services.json
+        echo "$J" > TMessagesProj_App/google-services.json
+    - name: Design part java
+      working-directory: worktree
+      run: |
+        cat > "$RUNNER_TEMP/b_java.py" <<'PY'
+        exec(open(__import__('os').environ['RUNNER_TEMP'] + '/edit.py').read())
+        import re, sys, os
+        base = 'TMessagesProj/src/main/java/org/telegram/ui/'
+        view = base + 'Components/ProfileActionsView.java'
+        page = base + 'ProfileActivity.java'
+        cell = base + 'Cells/TextDetailCell.java'
+        media = base + 'Components/SharedMediaLayout.java'
+        drawable = base + 'Components/blur3/drawable/BlurredBackgroundDrawable.java'
+        helper = 'desu.inugram.helpers.profile.ProfileHelper.'
+        view = base + 'Components/ProfileActionsView.java'
+        page = base + 'ProfileActivity.java'
+        gifts = base + 'Stars/ProfileGiftsView.java'
+        glass = base + 'Components/ProfileButtonsGlass.java'
+        base = 'TMessagesProj/src/main/java/org/telegram/ui/'
+        view = base + 'Components/ProfileActionsView.java'
+        page = base + 'ProfileActivity.java'
+        helper = 'desu.inugram.helpers.profile.ProfileHelper.'
+        a = '    private final boolean inu_materialLayout;\n'
+        a = 'inu_materialLayout = ' + helper + 'useMaterialProfileActions();'
+        a = '        return inu_materialLayout ? Math.min(width, dpf2(112)) : width;'
+        a = 'out.inset(Math.max(0f, (out.width() - out.height()) / 2f), 0f);'
+        a = '        if (!inu_materialLayout) {\n            return;\n        }\n        leo_fill'
+        a = '= ProfileHelper.useMaterialProfileActions();'
+        cell = 'TMessagesProj/src/main/java/org/telegram/ui/Cells/TextDetailCell.java'
+        a = '    private boolean multiline;\n'
+        edit(cell, a, a + '    private boolean leo_ios;\n')
+        for a in ['        textView.setText(text);\n        valueTextView.setText(value);\n        rightValueTextView.setVisibility(View.GONE);',
+                  '        textView.setText(text);\n        valueTextView.setText(value);\n        rightValueTextView.setVisibility(View.VISIBLE);',
+                  "        textView.setText(Emoji.replaceEmoji(text, textView.getPaint().getFontMetricsInt(), false));\n        valueTextView.setText(value);"]:
+            edit(cell, a, a.replace('valueTextView.setText(value);', 'valueTextView.setText(leo_label(value));'))
+        a = '    public void setContentDescriptionValueFirst('
+        edit(cell, a, '''    /** iOS profile style: a small lowercase label above the value. */
+            public void leo_useIosStyle() {
+                leo_ios = true;
+                valueTextView.setPadding(0, 0, 0, 0);
+            }
+
+            private CharSequence leo_label(CharSequence label) {
+                if (!leo_ios || !(label instanceof String)) {
+                    return label;
+                }
+                String s = (String) label;
+                if (s.equals("ID") || s.matches("(?s).*[0-9(@].*")) {
+                    return s;
+                }
+                return s.toLowerCase();
+            }
+
+            @Override
+            protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
+                super.onLayout(changed, left, top, right, bottom);
+                if (!leo_ios) {
+                    return;
+                }
+                final int labelTop = dp(9);
+                final int textTop = labelTop + valueTextView.getMeasuredHeight();
+                valueTextView.layout(valueTextView.getLeft(), labelTop, valueTextView.getRight(), textTop);
+                textView.layout(textView.getLeft(), textTop, textView.getRight(), textTop + textView.getMeasuredHeight());
+            }
+
+        ''' + a)
+        a = '            multiline ? heightMeasureSpec : MeasureSpec.makeMeasureSpec(dp(60) + (needDivider ? 1 : 0), MeasureSpec.EXACTLY)\n        );\n'
+        edit(cell, a, a + '''        if (leo_ios && multiline) {
+                    final int height = dp(14) + valueTextView.getMeasuredHeight() + textView.getMeasuredHeight();
+                    setMeasuredDimension(getMeasuredWidth(), Math.max(dp(60), height) + (needDivider ? 1 : 0));
+                }
+        ''')
+        a = '                    textDetailCell.setContentDescriptionValueFirst(true);\n'
+        edit(page, a, a + '                    if (ProfileHelper.useIosProfileStyle()) {\n                        textDetailCell.leo_useIosStyle();\n                    }\n')
+        a = 'drawBackdropCard(canvas, listView, rect, topRadius, bottomRadius, alpha));'
+        about = 'TMessagesProj/src/main/java/org/telegram/ui/Cells/AboutLinkCell.java'
+        a = '    public void setContentDescriptionValueFirst('
+        edit(cell, a, '''    private static final Paint leo_line = new Paint();
+
+            /** A thin line on top of an info row that follows another one. */
+            public static void leo_drawLine(View row, Canvas canvas) {
+                if (!(row.getParent() instanceof androidx.recyclerview.widget.RecyclerView)) {
+                    return;
+                }
+                androidx.recyclerview.widget.RecyclerView list = (androidx.recyclerview.widget.RecyclerView) row.getParent();
+                int position = list.getChildAdapterPosition(row);
+                if (position <= 0) {
+                    return;
+                }
+                androidx.recyclerview.widget.RecyclerView.ViewHolder above = list.findViewHolderForAdapterPosition(position - 1);
+                if (above == null || !(above.itemView instanceof TextDetailCell || above.itemView instanceof AboutLinkCell)) {
+                    return;
+                }
+                leo_line.setColor((Theme.getColor(Theme.key_windowBackgroundWhiteGrayText2) & 0x00ffffff) | 0x40000000);
+                canvas.drawRect(dp(18), 0, row.getWidth() - dp(18), Math.max(1, dp(0.66f)), leo_line);
+            }
+
+            @Override
+            protected void dispatchDraw(Canvas canvas) {
+                super.dispatchDraw(canvas);
+                if (leo_ios) {
+                    leo_drawLine(this, canvas);
+                }
+            }
+
+        ''' + a)
+        edit(cell, '        if (needDivider) {\n            Paint paint', '        if (needDivider && !leo_ios) {\n            Paint paint')
+        a = '    private TextView valueTextView;\n'
+        edit(about, a, a + '    private boolean leo_ios;\n')
+        a = '    public void setText(String text, boolean parseLinks) {'
+        edit(about, a, '''    public void leo_useIosStyle() {
+                leo_ios = true;
+                FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) valueTextView.getLayoutParams();
+                params.gravity = (LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT) | Gravity.TOP;
+                params.topMargin = dp(9);
+                params.bottomMargin = 0;
+            }
+
+            private int leo_textTop() {
+                return dp(leo_ios && valueTextView.getVisibility() == VISIBLE ? 28 : 8);
+            }
+
+            @Override
+            protected void dispatchDraw(Canvas canvas) {
+                super.dispatchDraw(canvas);
+                if (leo_ios) {
+                    TextDetailCell.leo_drawLine(this, canvas);
+                }
+            }
+
+        ''' + a)
+        a = '            valueTextView.setText(value);\n            valueTextView.setVisibility(VISIBLE);\n'
+        edit(about, a, '            valueTextView.setText(leo_ios ? value.toLowerCase() : value);\n            valueTextView.setVisibility(VISIBLE);\n')
+        edit(about, 'canvas.translate(0, textY = dp(8));', 'canvas.translate(0, textY = leo_textTop());')
+        edit(about, '                    - dp(8)\n', '                    - leo_textTop()\n')
+        a = '''                        protected int processColor(int color) {
+                                    return dontApplyPeerColor(color, false);
+                                }
+                            };
+                            break;
+                        }
+                        case VIEW_TYPE_TEXT: {'''
+        edit(page, a, a.replace('                    };\n', '                    };\n                    if (ProfileHelper.useIosProfileStyle()) {\n                        aboutLinkCell.leo_useIosStyle();\n                    }\n'))
+        a = 'ProfileHelper.getIdSubtitle(userId != 0 ? getMessagesController().getUser(userId) : null, chatId != 0 ? getMessagesController().getChat(chatId) : null), false);'
+        edit(page, a, 'ProfileHelper.useIosProfileStyle() ? "id" : ' + a)
+        a = 'new Text(cs, inu_materialLayout ? 13 : 11, AndroidUtilities.bold())'
+        edit(view, a, 'new Text(inu_iosStyle ? cs.toString().toLowerCase() : cs, inu_materialLayout ? 13 : 11,\n                    inu_iosStyle ? android.graphics.Typeface.DEFAULT : AndroidUtilities.bold())')
+        for a in ['    public void setTextAndValue(CharSequence text, CharSequence value, boolean divider) {\n',
+                  '    public void setTextWithEmojiAndValue(CharSequence text, CharSequence value, boolean divider) {\n']:
+            edit(cell, a, a + '''        if (leo_ios && text != null && value != null && value.toString().startsWith("DC") && text.toString().startsWith("ID: ")) {
+                    text = text.toString().substring(4);
+                    value = "id";
+                }
+        ''')
+        edit(cell, 'leo_line.setColor((Theme.getColor(Theme.key_windowBackgroundWhiteGrayText2) & 0x00ffffff) | 0x40000000);',
+             'leo_line.setColor(Theme.isCurrentThemeDark() ? 0x33FFFFFF : 0x26000000);')
+        view7 = 'TMessagesProj/src/main/java/org/telegram/ui/Components/ProfileActionsView.java'
+        a = '            if (glassFactory != null) {\n                drawGlass(canvas, AndroidUtilities.rectTmp, r,'
+        edit(view7, a, '''            if (inu_iosStyle) {
+                        if (parentExpanded > 0f) {
+                            // a little shade so white icons stay readable over the large photo
+                            leo_fill.setColor(Color.BLACK);
+                            leo_fill.setAlpha((int) (60 * parentExpanded * action.getAlpha() * alphaFraction1));
+                            canvas.drawRoundRect(AndroidUtilities.rectTmp, r, r, leo_fill);
+                        }
+                        leo_drawRim(canvas, AndroidUtilities.rectTmp, r, action.getAlpha() * alphaFraction1);
+                        continue;
+                    }
+        ''' + a)
+        edit(view7, 'leo_fill.setAlpha((int) (28 * alpha));',
+             'leo_fill.setAlpha((int) ((inu_iosStyle && !Theme.isCurrentThemeDark() && !hasColorById ? 150 : 30) * alpha));')
+        a = '        final boolean isButtonColorLight = isButtonColorLight();\n'
+        edit(view7, a, '        final boolean isButtonColorLight = inu_iosStyle ? !Theme.isCurrentThemeDark() && !hasColorById : isButtonColorLight();\n')
+        edit(view7, 'final int iconColor = useMaterialFilledIcon\n', 'final int iconColor = useMaterialFilledIcon && !inu_iosStyle\n')
+        edit(page, 'buttonsGlass.setButtonColor(btnColor, hasColorById);', '''if (ProfileHelper.useIosProfileStyle() && Theme.isCurrentThemeDark()) {
+                            buttonsGlass.setButtonColor(0x1EFFFFFF, true);
+                        } else {
+                            buttonsGlass.setButtonColor(btnColor, hasColorById);
+                        }''')
+        a = '        canvas.drawRoundRect(leo_rect, radius, radius, leo_rim);\n'
+        edit(view, a, '''        if (leo_glowShader == null) {
+                    leo_glowShader = new android.graphics.RadialGradient(0.5f, 0.5f, 0.5f,
+                            new int[]{0x00FFFFFF, 0x00FFFFFF, 0x14FFFFFF, 0x55FFFFFF},
+                            new float[]{0f, 0.6f, 0.82f, 1f}, Shader.TileMode.CLAMP);
+                    leo_glow.setShader(leo_glowShader);
+                }
+                leo_glowShader.setLocalMatrix(leo_matrix);
+                leo_glow.setAlpha((int) (0xFF * alpha));
+                canvas.drawRoundRect(rect, radius, radius, leo_glow);
+        ''' + a)
+        a = '    private void leo_drawRim('
+        edit(view, a, '''    private final Paint leo_glow = new Paint(Paint.ANTI_ALIAS_FLAG);
+            private android.graphics.RadialGradient leo_glowShader;
+
+        ''' + a)
+        edit(view, '{0xCCFFFFFF, 0x14FFFFFF, 0x14FFFFFF, 0x80FFFFFF}', '{0xF2FFFFFF, 0x1EFFFFFF, 0x1EFFFFFF, 0xB3FFFFFF}')
+        bar = 'TMessagesProj/src/main/java/org/telegram/ui/ActionBar/SimpleActionBar.java'
+        a = '            glassBack.draw(canvas);\n'
+        edit(bar, a, a + '''            if (leo_liquid) {
+                        leo_drawLiquid(canvas, cx - hw, cy - hh, cx + hw, cy + hh, backButton.getAlpha());
+                    }
+        ''')
+        a = '                glassMenu.draw(canvas);\n'
+        edit(bar, a, a + '''                if (leo_liquid) {
+                            leo_drawLiquid(canvas, menuPillRect.left, menuPillRect.top, menuPillRect.right, menuPillRect.bottom,
+                                    glassMenu.getAlpha() / 255f);
+                        }
+        ''')
+        a = '    private BlurredBackgroundDrawable glassBack;\n'
+        edit(bar, a, a + '''    public boolean leo_liquid;
+            private final android.graphics.Paint leo_glow = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+            private final android.graphics.Paint leo_rim = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+            private final android.graphics.Matrix leo_matrix = new android.graphics.Matrix();
+            private final android.graphics.RectF leo_rect = new android.graphics.RectF();
+            private android.graphics.RadialGradient leo_glowShader;
+            private android.graphics.LinearGradient leo_rimShader;
+
+            private void leo_drawLiquid(android.graphics.Canvas canvas, float left, float top, float right, float bottom, float alpha) {
+                if (leo_glowShader == null) {
+                    leo_glowShader = new android.graphics.RadialGradient(0.5f, 0.5f, 0.5f,
+                            new int[]{0x00FFFFFF, 0x00FFFFFF, 0x14FFFFFF, 0x55FFFFFF},
+                            new float[]{0f, 0.6f, 0.82f, 1f}, android.graphics.Shader.TileMode.CLAMP);
+                    leo_glow.setShader(leo_glowShader);
+                    leo_rimShader = new android.graphics.LinearGradient(0, 0, 1, 1,
+                            new int[]{0xF2FFFFFF, 0x1EFFFFFF, 0x1EFFFFFF, 0xB3FFFFFF},
+                            new float[]{0f, 0.38f, 0.66f, 1f}, android.graphics.Shader.TileMode.CLAMP);
+                    leo_rim.setStyle(android.graphics.Paint.Style.STROKE);
+                    leo_rim.setShader(leo_rimShader);
+                }
+                leo_rect.set(left, top, right, bottom);
+                leo_matrix.setScale(leo_rect.width(), leo_rect.height());
+                leo_matrix.postTranslate(left, top);
+                leo_glowShader.setLocalMatrix(leo_matrix);
+                leo_rimShader.setLocalMatrix(leo_matrix);
+                final float radius = leo_rect.height() / 2f;
+                leo_glow.setAlpha((int) (0xFF * alpha));
+                canvas.drawRoundRect(leo_rect, radius, radius, leo_glow);
+                final float stroke = org.telegram.messenger.AndroidUtilities.dpf2(1.2f);
+                leo_rim.setStrokeWidth(stroke);
+                leo_rim.setAlpha((int) (0xFF * alpha));
+                leo_rect.inset(stroke / 2f, stroke / 2f);
+                canvas.drawRoundRect(leo_rect, radius, radius, leo_rim);
+            }
+        ''')
+        a = '        simpleActionBar.setButtonsGlass(buttonsGlass.headerFactory);\n'
+        edit(page, a, a + '        simpleActionBar.leo_liquid = ProfileHelper.useIosProfileStyle();\n')
+        a = 'valueTextView.setPadding(0, 0, 0, 0);\n'
+        edit(cell, a, a + '        leo_tintIcon();\n')
+        a = '    @Override\n    public void updateColors() {\n'
+        edit(cell, a, '''    private void leo_tintIcon() {
+                if (leo_ios) {
+                    imageView.setColorFilter(Theme.isCurrentThemeDark() ? 0xFFFFFFFF : 0xFF000000, android.graphics.PorterDuff.Mode.SRC_IN);
+                }
+            }
+
+        ''' + a + '        leo_tintIcon();\n')
+        def light_edge(path, indent):
+            a = 'canvas.drawRoundRect(leo_rect, radius, radius, leo_rim);\n'
+            edit(path, a, a + indent + '''if (!Theme.isCurrentThemeDark()) {
+            final Paint edge = new Paint(Paint.ANTI_ALIAS_FLAG);
+            edge.setStyle(Paint.Style.STROKE);
+            edge.setStrokeWidth(AndroidUtilities.dpf2(1f));
+            edge.setColor(0x2E000000);
+            edge.setShadowLayer(AndroidUtilities.dpf2(4f), 0, AndroidUtilities.dpf2(1.5f), 0xB0000000);
+            edge.setAlpha((int) (0x2E * LEO_ALPHA));
+            canvas.drawRoundRect(leo_rect, radius, radius, edge);
+        }
+        '''.replace('Paint', 'android.graphics.Paint').replace('android.graphics.android.graphics.', 'android.graphics.')
+              .replace('Theme.', 'org.telegram.ui.ActionBar.Theme.')
+              .replace('AndroidUtilities.', 'org.telegram.messenger.AndroidUtilities.')
+              .replace('LEO_ALPHA', 'alpha'))
+        light_edge(view, '        ')
+        light_edge(bar, '        ')
+        drawable = 'TMessagesProj/src/main/java/org/telegram/ui/Components/blur3/drawable/BlurredBackgroundDrawable.java'
+        if not __import__('os').path.exists(drawable):
+            import glob
+            drawable = glob.glob('TMessagesProj/src/main/java/**/BlurredBackgroundDrawable.java', recursive=True)[0]
+        a = '        drawRim(canvas, getAlpha() / 255f);\n'
+        edit(drawable, a, a + '''        if (leo_liquid) {
+                    leo_drawLiquid(canvas, getAlpha() / 255f);
+                }
+        ''')
+        a = '    private static GlassSource softwareSource(GlassSource source) {\n'
+        edit(drawable, a, '''    public boolean leo_liquid;
+            private final Paint leo_glow = new Paint(Paint.ANTI_ALIAS_FLAG);
+            private final Paint leo_rim = new Paint(Paint.ANTI_ALIAS_FLAG);
+            private final Paint leo_edge = new Paint(Paint.ANTI_ALIAS_FLAG);
+            private final Matrix leo_matrix = new Matrix();
+            private final RectF leo_rect = new RectF();
+            private android.graphics.RadialGradient leo_glowShader;
+            private android.graphics.LinearGradient leo_rimShader;
+
+            private void leo_drawLiquid(Canvas canvas, float alpha) {
+                if (leo_glowShader == null) {
+                    leo_glowShader = new android.graphics.RadialGradient(0.5f, 0.5f, 0.5f,
+                            new int[]{0x00FFFFFF, 0x00FFFFFF, 0x14FFFFFF, 0x55FFFFFF},
+                            new float[]{0f, 0.6f, 0.82f, 1f}, Shader.TileMode.CLAMP);
+                    leo_glow.setShader(leo_glowShader);
+                    leo_rimShader = new android.graphics.LinearGradient(0, 0, 1, 1,
+                            new int[]{0xF2FFFFFF, 0x1EFFFFFF, 0x1EFFFFFF, 0xB3FFFFFF},
+                            new float[]{0f, 0.38f, 0.66f, 1f}, Shader.TileMode.CLAMP);
+                    leo_rim.setStyle(Paint.Style.STROKE);
+                    leo_rim.setShader(leo_rimShader);
+                }
+                leo_rect.set(boundProps.boundsWithPadding);
+                leo_matrix.setScale(leo_rect.width(), leo_rect.height());
+                leo_matrix.postTranslate(leo_rect.left, leo_rect.top);
+                leo_glowShader.setLocalMatrix(leo_matrix);
+                leo_rimShader.setLocalMatrix(leo_matrix);
+                final float radius = Math.min(boundProps.radii[0], leo_rect.height() / 2f);
+                leo_glow.setAlpha((int) (0xFF * alpha));
+                canvas.drawRoundRect(leo_rect, radius, radius, leo_glow);
+                final float stroke = org.telegram.messenger.AndroidUtilities.dpf2(1.2f);
+                leo_rim.setStrokeWidth(stroke);
+                leo_rim.setAlpha((int) (0xFF * alpha));
+                leo_rect.inset(stroke / 2f, stroke / 2f);
+                canvas.drawRoundRect(leo_rect, radius, radius, leo_rim);
+                if (!Theme.isCurrentThemeDark()) {
+                    leo_edge.setStyle(Paint.Style.STROKE);
+                    leo_edge.setStrokeWidth(org.telegram.messenger.AndroidUtilities.dpf2(1f));
+                    leo_edge.setColor(0x2E000000);
+                    leo_edge.setAlpha((int) (0x2E * alpha));
+                    canvas.drawRoundRect(leo_rect, radius, radius, leo_edge);
+                }
+            }
+
+        ''' + a)
+        media = 'TMessagesProj/src/main/java/org/telegram/ui/Components/SharedMediaLayout.java'
+        a = '            filterTabsViewBackground.setRadius(dp(18));\n'
+        edit(media, a, a + '            filterTabsViewBackground.leo_liquid = profileActivity instanceof org.telegram.ui.ProfileActivity\n                    && desu.inugram.helpers.profile.ProfileHelper.useIosProfileStyle();\n')
+        a = '        final int textColor = ColorUtils.blendARGB(Color.BLACK, Color.WHITE, useFilledWhiteIcon);\n'
+        edit(view, 'leo_fill.setAlpha((int) (60 * parentExpanded',
+             'leo_fill.setAlpha((int) ((!Theme.isCurrentThemeDark() && !hasColorById ? 0 : 60) * parentExpanded')
+        a = '        background.setPadding(dp(6.666f));\n        scrollSlidingTextTabStrip.setBlurredBackground(background);\n'
+        edit(media, a, '        background.leo_liquid = profileActivity instanceof org.telegram.ui.ProfileActivity\n                && desu.inugram.helpers.profile.ProfileHelper.useIosProfileStyle();\n' + a)
+        a = 'leo_edge.setColor(0x2E000000);\n'
+        edit(drawable, a, a + 'leo_edge.setShadowLayer(org.telegram.messenger.AndroidUtilities.dpf2(4f), 0, org.telegram.messenger.AndroidUtilities.dpf2(1.5f), 0xB0000000);\n')
+        PY
+        python3 "$RUNNER_TEMP/b_java.py"
+    - name: Design part ten
+      working-directory: worktree
+      run: |
+        cat > "$RUNNER_TEMP/b_ten.py" <<'PY'
+        exec(open(__import__('os').environ['RUNNER_TEMP'] + '/edit.py').read())
+        import re, sys, os
+        base = 'TMessagesProj/src/main/java/org/telegram/ui/'
+        view = base + 'Components/ProfileActionsView.java'
+        page = base + 'ProfileActivity.java'
+        item = base + 'ActionBar/SimpleActionBarMenuItem.java'
+        music = base + 'Components/ProfileMusicView.java'
+        gifts = base + 'Stars/ProfileGiftsView.java'
+        cell = base + 'Cells/TextDetailCell.java'
+        hours = base + 'Business/ProfileHoursCell.java'
+        location = base + 'Business/ProfileLocationCell.java'
+        ios = 'desu.inugram.helpers.profile.ProfileHelper.useIosProfileStyle()'
+        edit(page, 'avatarScale = lerp(42, 96, diff) / 100f;', 'avatarScale = lerp(42, leo_avatarDp(), diff) / 100f;')
+        edit(page, 'avatarScale = lerp(intoSize, 96, diff) / 100f;', 'avatarScale = lerp(intoSize, leo_avatarDp(), diff) / 100f;')
+        edit(page, 'avatarScale = 96f / 100f;', 'avatarScale = leo_avatarDp() / 100f;')
+        edit(page, 'lerp(96 / 42f, 138 / 42f, Math.min(1f, expandProgress * 3f))',
+             'lerp(leo_avatarDp() / 42f, 138 / 42f, Math.min(1f, expandProgress * 3f))')
+        edit(page, 'scale = (24 + (54f + (42 - 24)) * diff) / 42.0f;',
+             'scale = (24 + (54f + (42 - 24) + leo_avatarDp() - 96) * diff) / 42.0f;')
+        edit(page, 'scale = AndroidUtilities.lerp((42f + 54f) / 42f,', 'scale = AndroidUtilities.lerp(leo_avatarDp() / 42f,')
+        edit(page, 'avatarContainer.getScaleX() > 0.96f', 'avatarContainer.getScaleX() > leo_avatarDp() / 100f', 2)
+        edit(page, '            return dp(168f);\n        }\n        return dp(152f);\n',
+             '            return dp(ProfileHelper.useIosProfileStyle() ? 202f : 168f);\n        }\n        return dp(ProfileHelper.useIosProfileStyle() ? 186f : 152f);\n')
+        edit(cell, 'if (above == null || !(above.itemView instanceof TextDetailCell || above.itemView instanceof AboutLinkCell)) {',
+             'if (above == null || !(above.itemView instanceof TextDetailCell || above.itemView instanceof AboutLinkCell\n                || above.itemView instanceof org.telegram.ui.Business.ProfileHoursCell)) {')
+        for path in (hours, location):
+            a = '        if (needDivider) {\n            Paint dividerPaint'
+            edit(path, a, '        if (needDivider && !' + ios + ') {\n            Paint dividerPaint')
+            a = '    @Override\n    protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {\n        super.onMeasure('
+            if path == hours:
+                a += '\n'
+            else:
+                a += 'MeasureSpec'
+            edit(path, a, '''    @Override
+            protected void dispatchDraw(Canvas canvas) {
+                super.dispatchDraw(canvas);
+                if (''' + ios + ''') {
+                    org.telegram.ui.Cells.TextDetailCell.leo_drawLine(this, canvas);
+                }
+            }
+
+        ''' + a)
+        a = '        if (trailingView != null) trailingView.setGlassFactory(factory);\n'
+        edit(music, a, a + '        if (' + ios + ') factory = null;\n')
+        a = '        final float alpha = Utilities.clamp01((currentHeight) / dp(21));\n        final float scale = bounce.getScale(0.02f);\n'
+        edit(music, a, '''        final boolean leo_ios = ''' + ios + ''';
+                if (leo_ios) {
+                    final boolean darkText = !Theme.isCurrentThemeDark() && !hasColorById;
+                    textColor = darkText ? Color.BLACK : Color.WHITE;
+                    icon.setColorFilter(darkText ? filterColorBlack : filterColorWhite);
+                    arrowPaint.setColor(Theme.multAlpha(textColor, 0.85f));
+                }
+
+        ''' + a)
+        a = '''        if (glass != null) {
+                    final float radius = rect.height() / 2f;
+        '''
+        edit(music, a, '''        if (leo_ios) {
+                    leo_drawLiquid(canvas, rect.height() / 2f, alpha);
+                } else if (glass != null) {
+                    final float radius = rect.height() / 2f;
+        ''')
+        a = '    private boolean hasVisibleCompanion() {\n'
+        edit(music, a, '''    private final Paint leo_fill = new Paint(Paint.ANTI_ALIAS_FLAG);
+            private final Paint leo_glow = new Paint(Paint.ANTI_ALIAS_FLAG);
+            private final Paint leo_rim = new Paint(Paint.ANTI_ALIAS_FLAG);
+            private final Paint leo_edge = new Paint(Paint.ANTI_ALIAS_FLAG);
+            private final RectF leo_rect = new RectF();
+            private RadialGradient leo_glowShader;
+            private android.graphics.LinearGradient leo_rimShader;
+
+            /** The same tint, glow and rim as ProfileActionsView's iOS style buttons. */
+            private void leo_drawLiquid(Canvas canvas, float radius, float alpha) {
+                final boolean light = !Theme.isCurrentThemeDark();
+                if (parentExpanded > 0f && !(light && !hasColorById)) {
+                    leo_fill.setColor(Color.BLACK);
+                    leo_fill.setAlpha((int) (60 * parentExpanded * alpha));
+                    canvas.drawRoundRect(rect, radius, radius, leo_fill);
+                }
+                leo_fill.setColor(Color.WHITE);
+                leo_fill.setAlpha((int) ((light && !hasColorById ? 150 : 30) * alpha));
+                canvas.drawRoundRect(rect, radius, radius, leo_fill);
+                if (leo_glowShader == null) {
+                    leo_glowShader = new RadialGradient(0.5f, 0.5f, 0.5f,
+                            new int[]{0x00FFFFFF, 0x00FFFFFF, 0x14FFFFFF, 0x55FFFFFF},
+                            new float[]{0f, 0.6f, 0.82f, 1f}, Shader.TileMode.CLAMP);
+                    leo_glow.setShader(leo_glowShader);
+                    leo_rimShader = new android.graphics.LinearGradient(0, 0, 1, 1,
+                            new int[]{0xF2FFFFFF, 0x1EFFFFFF, 0x1EFFFFFF, 0xB3FFFFFF},
+                            new float[]{0f, 0.38f, 0.66f, 1f}, Shader.TileMode.CLAMP);
+                    leo_rim.setStyle(Paint.Style.STROKE);
+                    leo_rim.setShader(leo_rimShader);
+                }
+                matrix.setScale(rect.width(), rect.height());
+                matrix.postTranslate(rect.left, rect.top);
+                leo_glowShader.setLocalMatrix(matrix);
+                leo_rimShader.setLocalMatrix(matrix);
+                leo_glow.setAlpha((int) (0xFF * alpha));
+                canvas.drawRoundRect(rect, radius, radius, leo_glow);
+                final float stroke = AndroidUtilities.dpf2(1.2f);
+                leo_rim.setStrokeWidth(stroke);
+                leo_rim.setAlpha((int) (0xFF * alpha));
+                leo_rect.set(rect);
+                leo_rect.inset(stroke / 2f, stroke / 2f);
+                canvas.drawRoundRect(leo_rect, radius, radius, leo_rim);
+                if (light) {
+                    leo_edge.setStyle(Paint.Style.STROKE);
+                    leo_edge.setStrokeWidth(AndroidUtilities.dpf2(1f));
+                    leo_edge.setColor(0x2E000000);
+                    leo_edge.setShadowLayer(AndroidUtilities.dpf2(4f), 0, AndroidUtilities.dpf2(1.5f), 0xB0000000);
+                    leo_edge.setAlpha((int) (0x2E * alpha));
+                    canvas.drawRoundRect(leo_rect, radius, radius, leo_edge);
+                }
+            }
+
+        ''' + a)
+        PY
+        python3 "$RUNNER_TEMP/b_ten.py"
+    - name: Design part polish
+      working-directory: worktree
+      run: |
+        cat > "$RUNNER_TEMP/b_polish.py" <<'PY'
+        exec(open(__import__('os').environ['RUNNER_TEMP'] + '/edit.py').read())
+        import re, sys, os
+        base = 'TMessagesProj/src/main/java/org/telegram/ui/'
+        page = base + 'ProfileActivity.java'
+        cell = base + 'Cells/TextDetailCell.java'
+        view = base + 'Components/ProfileActionsView.java'
+        music = base + 'Components/ProfileMusicView.java'
+        bar = base + 'ActionBar/SimpleActionBar.java'
+        drawable = base + 'Components/blur3/drawable/BlurredBackgroundDrawable.java'
+        gifts = base + 'Stars/ProfileGiftsView.java'
+        hours = base + 'Business/ProfileHoursCell.java'
+        location = base + 'Business/ProfileLocationCell.java'
+        ios = 'desu.inugram.helpers.profile.ProfileHelper.useIosProfileStyle()'
+        colored = 'org.telegram.ui.Cells.TextDetailCell.leo_colored'
+        def swap(path, a, b):
+            """Replaces every use of a, which must be there at least once."""
+            s = open(path, encoding='utf-8').read()
+            if a not in s:
+                sys.exit(f'::error::{path}: not found {a!r}')
+            open(path, 'w', encoding='utf-8').write(s.replace(a, b))
+        edit(cell, 'leo_line.setColor(Theme.isCurrentThemeDark() ?', 'leo_line.setColor(Theme.isCurrentThemeDark() || leo_colored ?')
+        swap(cell, 'imageView.setColorFilter(Theme.isCurrentThemeDark() ?', 'imageView.setColorFilter(Theme.isCurrentThemeDark() || leo_colored ?')
+        a = '    private static final Paint leo_line = new Paint();\n'
+        edit(cell, a, '    public static boolean leo_colored;\n    private boolean leo_tinted;\n' + a)
+        a = '        super.dispatchDraw(canvas);\n        if (leo_ios) {\n            leo_drawLine(this, canvas);'
+        edit(cell, a, '''        if (leo_ios && leo_tinted != leo_colored) {
+                    leo_tinted = leo_colored;
+                    leo_tintIcon();
+                }
+        ''' + a)
+        edit(cell, '|| above.itemView instanceof org.telegram.ui.Business.ProfileHoursCell)) {',
+             '|| above.itemView instanceof org.telegram.ui.Business.ProfileHoursCell\n                || above.itemView instanceof org.telegram.ui.Business.ProfileLocationCell)) {')
+        edit(hours, 'labelText[i].setText(getString(R.string.BusinessHoursProfile));',
+             'labelText[i].setText(' + ios + ' ? getString(R.string.BusinessHoursProfile).toLowerCase() : getString(R.string.BusinessHoursProfile));')
+        a = '                todayTimeTextContainer2 = new LinearLayout(context);\n'
+        edit(hours, a, '''                if (''' + ios + ''') {
+                            ((FrameLayout.LayoutParams) labelText[i].getLayoutParams()).topMargin = dp(9);
+                            ((FrameLayout.LayoutParams) textView.getLayoutParams()).topMargin = dp(28);
+                        }
+
+        ''' + a)
+        a = '        setWillNotDraw(false);\n    }\n\n    @Override\n    protected boolean verifyDrawable'
+        edit(location, a, '''        if (''' + ios + ''') {
+                    removeView(textView2);
+                    addView(textView2, 0);
+                    textView2.setText(LocaleController.getString(R.string.BusinessProfileLocation).toLowerCase());
+                    final LayoutParams label = (LayoutParams) textView2.getLayoutParams();
+                    label.topMargin = dp(9);
+                    label.bottomMargin = 0;
+                    final LayoutParams address = (LayoutParams) textView1.getLayoutParams();
+                    address.topMargin = dp(1);
+                    address.bottomMargin = dp(9);
+                    setMinimumHeight(dp(60));
+                }
+
+        ''' + a)
+        PY
+        python3 "$RUNNER_TEMP/b_polish.py"
+    - name: Design part bubbles
+      working-directory: worktree
+      run: |
+        cat > "$RUNNER_TEMP/b_bubbles.py" <<'PY'
+        exec(open(__import__('os').environ['RUNNER_TEMP'] + '/edit.py').read())
+        import re, sys, os
+        base = 'TMessagesProj/src/main/java/org/telegram/ui/'
+        page = base + 'ProfileActivity.java'
+        view = base + 'Components/ProfileActionsView.java'
+        music = base + 'Components/ProfileMusicView.java'
+        balance = base + 'Components/ProfileBalanceView.java'
+        gifts = base + 'Stars/ProfileGiftsView.java'
+        bubble = base + 'Stars/GiftBubbleShader.java'
+        shader = 'TMessagesProj/src/main/res/raw/gift_bubble.agsl'
+        ios = 'desu.inugram.helpers.profile.ProfileHelper.useIosProfileStyle()'
+        font = 'desu.inugram.helpers.font.FontHelper.leoRegular()'
+        edit(page, 'avatarContainer2.addView(giftsFrontLayer, avatarContainer2.indexOfChild(avatarGooey) + 1, ',
+             'avatarContainer2.addView(giftsFrontLayer, ProfileHelper.useIosProfileStyle()\n'
+             '                    ? avatarContainer2.getChildCount() : avatarContainer2.indexOfChild(avatarGooey) + 1, ')
+        hours = base + 'Business/ProfileHoursCell.java'
+        a = '        ThemeBind.textColor(textView, open_now ? Theme.key_avatar_nameInMessageGreen : Theme.key_text_RedRegular, resourcesProvider);\n'
+        edit(hours, a, '        if (' + ios + ') {\n            textView.setTextColor(open_now ? 0xFF30D158 : 0xFFFF3B30);\n        } else {\n    '
+             + a + '        }\n')
+        cell = base + 'Cells/TextDetailCell.java'
+        a = '    public void setTextAndValue(CharSequence text, CharSequence value, boolean divider) {\n'
+        edit(cell, a, '''    private boolean leo_twoLines;
+
+            public void leo_setUsername(CharSequence text, CharSequence label, CharSequence also, boolean divider) {
+                if (!leo_ios || text == null || also == label) {
+                    setTextAndValue(text, also, divider);
+                    return;
+                }
+                setTextAndValue(android.text.TextUtils.concat(text, "\\n", also), label, divider);
+                leo_twoLines = true;
+                textView.setSingleLine(false);
+                textView.setMaxLines(4);
+                requestLayout();
+            }
+
+        ''' + a + '''        if (leo_twoLines) {
+                    leo_twoLines = false;
+                    textView.setLines(1);
+                    textView.setMaxLines(1);
+                    textView.setSingleLine(true);
+                }
+        ''')
+        edit(page, 'detailCell.setTextAndValue(text, alsoUsernamesString(username, usernames, value), ',
+             'detailCell.leo_setUsername(text, value, alsoUsernamesString(username, usernames, value), ')
+        a = '                            value = alsoUsernamesString(username, user.usernames, value);\n'
+        edit(page, a, '                            leo_label = value;\n' + a)
+        a = '                        detailCell.setTextAndValue(text, value, true);\n                        detailCell.setContentDescriptionValueFirst(true);\n'
+        edit(page, a, '                        detailCell.leo_setUsername(text, leo_label == null ? value : leo_label, value, true);\n'
+             '                        detailCell.setContentDescriptionValueFirst(true);\n')
+        a = '                        CharSequence value = LocaleController.getString(R.string.Username);\n                        String username = null;\n'
+        edit(page, a, a + '                        CharSequence leo_label = null;\n')
+        cell_ = base + 'Cells/TextDetailCell.java'
+        edit(cell_, 'multiline ? heightMeasureSpec : MeasureSpec', 'multiline || leo_twoLines ? heightMeasureSpec : MeasureSpec')
+        edit(cell_, 'if (leo_ios && multiline) {', 'if (leo_ios && (multiline || leo_twoLines)) {')
+        edit(view, 'inu_iosStyle ? android.graphics.Typeface.DEFAULT : AndroidUtilities.bold())',
+             'inu_iosStyle ? ' + font + ' : AndroidUtilities.bold())')
+        edit(music, 'this.title = new Text(title, 11);', 'this.title = new Text(title, 11, ' + ios + ' ? ' + font + ' : null);')
+        edit(balance, 'label = new Text(getString(R.string.StarsBalance) + ":", 11);',
+             'label = new Text(getString(R.string.StarsBalance) + ":", 11, ' + ios + ' ? ' + font + ' : null);')
+        a = '            textDrawable = new AnimatedTextView.AnimatedTextDrawable();\n'
+        edit(page, a, a + '            if (ProfileHelper.useIosProfileStyle() && ' + font + ' != null) {\n                textDrawable.setTypeface(' + font + ');\n            }\n')
+        PY
+        python3 "$RUNNER_TEMP/b_bubbles.py"
+    - name: Design part drag
+      working-directory: worktree
+      run: |
+        cat > "$RUNNER_TEMP/b_drag.py" <<'PY'
+        exec(open(__import__('os').environ['RUNNER_TEMP'] + '/edit.py').read())
+        import re, sys, os
+        base = 'TMessagesProj/src/main/java/org/telegram/ui/'
+        page = base + 'ProfileActivity.java'
+        view = base + 'Components/ProfileActionsView.java'
+        music = base + 'Components/ProfileMusicView.java'
+        balance = base + 'Components/ProfileBalanceView.java'
+        gifts = base + 'Stars/ProfileGiftsView.java'
+        ios = 'desu.inugram.helpers.profile.ProfileHelper.useIosProfileStyle()'
+        edit(view, '''                if (inu_iosStyle) {
+                            insertIfNotAvailable(out, KEY_GIFT, KEY_CALL);
+        ''', '''                if (inu_iosStyle) {
+                            insertIfAvailable(out, KEY_VIDEO);
+                            insertIfNotAvailable(out, KEY_GIFT, KEY_CALL);
+        ''')
+        edit(page, '''                    if (leo_more && videoCallItemVisible) {
+                                otherItem.addSubItem(video_call_item, R.drawable.profile_video, LocaleController.getString(R.string.VideoCall));
+                            }
+        ''', '')
+        edit(page, '    private ActionBarMenuItem videoCallItem;\n', '''    private ActionBarMenuItem videoCallItem;
+            private ActionBarMenuItem leo_editContactItem;
+            private boolean leo_editContact;
+            private final static int leo_balance_item = 991001;
+        ''')
+        edit(page, '        otherItem = menu.addItem(10, R.drawable.ic_ab_other, resourcesProvider);\n',
+             '''        otherItem = menu.addItem(10, R.drawable.ic_ab_other, resourcesProvider);
+                leo_editContactItem = null;
+                if (ProfileHelper.useIosProfileStyle() && userId != 0 && !myProfile) {
+                    leo_editContactItem = menu.addItem(edit_contact, (CharSequence) LocaleController.getString(R.string.Edit));
+                    leo_editContactItem.setVisibility(View.GONE);
+                }
+        ''')
+        edit(page, '        editItemVisible = false;\n        callItemVisible = false;\n',
+             '        leo_editContact = false;\n        editItemVisible = false;\n        callItemVisible = false;\n')
+        edit(page, '                    otherItem.addSubItem(edit_contact, R.drawable.msg_edit, LocaleController.getString(R.string.EditContact));\n',
+             '''                    if (leo_more && leo_editContactItem != null) {
+                                leo_editContact = true;
+                            } else {
+                                otherItem.addSubItem(edit_contact, R.drawable.msg_edit, LocaleController.getString(R.string.EditContact));
+                            }
+        ''')
+        edit(page, '        setHeaderItemShown(editItem, profile && editItemVisible, animated);\n',
+             '''        setHeaderItemShown(editItem, profile && editItemVisible, animated);
+                setHeaderItemShown(leo_editContactItem, profile && leo_editContact, animated);
+        ''')
+        edit(page, '&& (imageUpdater == null || myProfile) && !desu.inugram.InuConfig.HIDE_PROFILE_BALANCE.getValue();\n',
+             '&& (imageUpdater == null || myProfile) && !desu.inugram.InuConfig.HIDE_PROFILE_BALANCE.getValue()\n'
+             '                && !ProfileHelper.useIosProfileStyle();\n')
+        edit(page, '            musicView.setTrailingView(balanceView);\n', '''            musicView.setTrailingView(balanceView);
+                    if (ProfileHelper.useIosProfileStyle()) {
+                        balanceView.setVisibility(View.GONE);
+                    }
+        ''')
+        edit(page, '        ProfileHelper.addMenuItems(this, otherItem, currentAccount, getDialogId(), getResourceProvider());\n',
+             '''        if (ProfileHelper.useIosProfileStyle() && balanceView != null && userId != 0 && userInfo != null && userInfo.wallet_card != null
+                        && (imageUpdater == null || myProfile) && !desu.inugram.InuConfig.HIDE_PROFILE_BALANCE.getValue()) {
+                    otherItem.addSubItem(leo_balance_item, R.drawable.profile_balance_gram,
+                            LocaleController.getString(R.string.StarsBalance) + ": " + ProfileBalanceView.leo_format(userInfo.wallet_card.balance));
+                }
+                ProfileHelper.addMenuItems(this, otherItem, currentAccount, getDialogId(), getResourceProvider());
+        ''')
+        edit(page, '                } else if (id == edit_contact) {\n', '''                } else if (id == leo_balance_item) {
+                            if (userInfo != null && userInfo.wallet_card != null && balanceView != null && getParentActivity() != null) {
+                                showDialog(new ProfileWalletCardDialog(ProfileActivity.this, balanceView,
+                                        getMessagesController().getUser(userId), userInfo.wallet_card));
+                            }
+                        } else if (id == edit_contact) {
+        ''')
+        edit(balance, '    public void setBalance(long nanograms) {\n', '''    public static String leo_format(long nanograms) {
+                return new DecimalFormat("#,##0.##", new DecimalFormatSymbols(Locale.US))
+                        .format(new BigDecimal(GramWallet.formatGramsBalance(nanograms, false)));
+            }
+
+            public void setBalance(long nanograms) {
+        ''')
+        edit(music, '''        bounds.set(rect);
+                bounds.offset(location[0], location[1]);
+        ''', '''        bounds.set(rect);
+                bounds.offset(location[0], location[1]);
+                if (getVisibility() != VISIBLE) {
+                    final float cx = AndroidUtilities.displaySize.x / 2f;
+                    final float top = AndroidUtilities.displaySize.y * 0.3f;
+                    bounds.set(cx - dp(55), top, cx + dp(55), top + dp(24));
+                }
+        ''')
+        edit(music, '    private Text author, title;\n', '''    private final boolean leo_big = ''' + ios + ''';
+            private Text author, title;
+        ''')
+        edit(music, '                dp(37),\n', '                dp(leo_big ? 50 : 37),\n')
+        edit(music, 'this.author = new Text(author, 11, ', 'this.author = new Text(author, leo_big ? 14 : 11, ')
+        edit(music, 'this.title = new Text(title, 11, ', 'this.title = new Text(title, leo_big ? 14 : 11, ')
+        edit(music, 'final float textWidth = Math.max(0, maxWidth - dp(16) - dp(16.6f) - dp(8));',
+             'final float textWidth = Math.max(0, maxWidth - dp(leo_big ? 28 : 16) - dp(leo_big ? 22 : 16.6f) - dp(8));')
+        edit(music, 'return dp(16.6f) + this.author.getWidth()', 'return dp(leo_big ? 22 : 16.6f) + this.author.getWidth()')
+        edit(music, 'final int iconSz = dp(13);', 'final int iconSz = dp(leo_big ? 16 : 13);')
+        edit(music, 'canvas.translate(dp(16.6f), 0);', 'canvas.translate(dp(leo_big ? 22 : 16.6f), 0);')
+        edit(music, 'return dp(16) + getContentWidth(maxWidth);', 'return dp(leo_big ? 28 : 16) + getContentWidth(maxWidth);')
+        edit(music, 'dp(10) + dp(17) * alpha);', 'dp(10) + dp(leo_big ? 30 : 17) * alpha);')
+        edit(music, 'canvas.translate(rect.left + dp(8), 0);', 'canvas.translate(rect.left + dp(leo_big ? 14 : 8), 0);')
+        edit(page, '(withPills && (hasMusic || hasBalance) ? 25 : 0)', '(withPills && (hasMusic || hasBalance) ? leo_pillSpace() : 0)')
+        edit(page, 'dp(inu_materialProfileActions && (hasMusic || hasBalance) ? 25 : 0)', 'dp(inu_materialProfileActions && (hasMusic || hasBalance) ? leo_pillSpace() : 0)')
+        edit(page, 'dp(!inu_materialProfileActions && (hasMusic || hasBalance) ? 25 : 0)', 'dp(!inu_materialProfileActions && (hasMusic || hasBalance) ? leo_pillSpace() : 0)')
+        edit(page, '    private int getHeaderExtraHeight() {\n', '''    private static int leo_pillSpace() {
+                return ProfileHelper.useIosProfileStyle() ? 38 : 25;
+            }
+
+            private int getHeaderExtraHeight() {
+        ''')
+        PY
+        python3 "$RUNNER_TEMP/b_drag.py"
+    - name: Design part six
+      working-directory: worktree
+      run: |
+        cat > "$RUNNER_TEMP/b_six.py" <<'PY'
+        exec(open(__import__('os').environ['RUNNER_TEMP'] + '/edit.py').read())
+        import re, sys, os
+        import re
+        base = 'TMessagesProj/src/main/java/org/telegram/ui/'
+        page = base + 'ProfileActivity.java'
+        music = base + 'Components/ProfileMusicView.java'
+        found = re.search(r'\beditItem = menu\.addItem\(\s*\w+\s*,\s*(R\.drawable\.\w+)', open(page, encoding='utf-8').read())
+        if not found:
+            lines = [l.strip() for l in open(page, encoding='utf-8') if 'editItem = ' in l]
+            sys.exit(f'::error::group pencil icon not found: {lines}')
+        print('pencil icon:', found.group(1))
+        edit(page, 'menu.addItem(edit_contact, (CharSequence) LocaleController.getString(R.string.Edit));',
+             f'menu.addItem(edit_contact, {found.group(1)}, resourcesProvider);')
+        edit(page, '    private boolean leo_editContact;\n', '''    private boolean leo_editContact;
+            private boolean leo_balanceAdded;
+            private android.view.View leo_tintedStatus;
+            private int leo_statusTint;
+        ''')
+        edit(music, 'dp(10) + dp(leo_big ? 30 : 17) * alpha);', 'dp(10) + dp(leo_big ? 26 : 17) * alpha);')
+        edit(page, 'return ProfileHelper.useIosProfileStyle() ? 38 : 25;', 'return ProfileHelper.useIosProfileStyle() ? 34 : 25;')
+        edit(music, 'canvas.translate(rect.left + dp(leo_big ? 14 : 8), 0);',
+             'canvas.translate(rect.left + dp(leo_big ? 14 : 8), leo_big ? -AndroidUtilities.dpf2(1.5f) : 0);')
+        a = 'final float alpha = Utilities.clamp01((currentHeight) / dp(21));\n        final float scale = bounce.getScale(0.02f);\n'
+        edit(music, a, a + '        if (leo_ios) {\n            canvas.translate(0, -AndroidUtilities.dpf2(6.5f));\n        }\n')
+        PY
+        python3 "$RUNNER_TEMP/b_six.py"
+    - name: Design part fix
+      working-directory: worktree
+      run: |
+        cat > "$RUNNER_TEMP/b_fix.py" <<'PY'
+        exec(open(__import__('os').environ['RUNNER_TEMP'] + '/edit.py').read())
+        import re, sys, os
+        import sys
+        base = 'TMessagesProj/src/main/java/org/telegram/ui/'
+        page = base + 'ProfileActivity.java'
+        actions = base + 'Components/ProfileActionsView.java'
+        item = base + 'ActionBar/ActionBarMenuItem.java'
+        bar = base + 'ActionBar/SimpleActionBar.java'
+        barmenu = base + 'ActionBar/SimpleActionBarMenu.java'
+        def edit(path, old, new, count=1):
+            text = open(path, encoding='utf-8').read()
+            found = text.count(old)
+            if found != count:
+                sys.exit(f'::error::{path}: expected {count} of {old.strip()[:70]!r}, found {found}')
+            open(path, 'w', encoding='utf-8').write(text.replace(old, new))
+        edit(actions, '    public static final int KEY_MORE = 101;\n',
+             '''    public static final int KEY_MORE = 101;
+            public static final int KEY_SEARCH = 102;
+            /** Opened from this person's own chat: Search takes the place of Message. Decided once, at creation. */
+            public boolean leo_search;
+        ''')
+        edit(actions, '        MORE(R.string.InuProfileMore,',
+             '''        SEARCH(R.string.Search, R.drawable.outline_header_search, R.drawable.outline_header_search, R.drawable.outline_header_search),
+                MORE(R.string.InuProfileMore,''')
+        edit(actions, '''            case KEY_MORE:
+                        newAction = new Action(ActionButton.MORE);''',
+             '''            case KEY_SEARCH:
+                        newAction = new Action(ActionButton.SEARCH);
+                        break;
+                    case KEY_MORE:
+                        newAction = new Action(ActionButton.MORE);''')
+        edit(actions, '''            case MODE_USER:
+                        insertIfAvailable(out, KEY_MESSAGE);
+                        insertIfAvailable(out, KEY_NOTIFICATION);
+                        insertIfAvailable(out, KEY_CALL);
+                        if (inu_iosStyle) {
+                            insertIfAvailable(out, KEY_VIDEO);
+                            insertIfNotAvailable(out, KEY_GIFT, KEY_CALL);
+                        } else {
+        ''', '''            case MODE_USER:
+                        if (inu_iosStyle) {
+                            if (!leo_search) {
+                                insertIfAvailable(out, KEY_MESSAGE);
+                            }
+                            insertIfAvailable(out, KEY_CALL);
+                            insertIfAvailable(out, KEY_VIDEO);
+                            insertIfAvailable(out, KEY_NOTIFICATION);
+                            insertIfNotAvailable(out, KEY_GIFT, KEY_CALL);
+                            if (leo_search) {
+                                out.add(getOrCreate(KEY_SEARCH));
+                            }
+                        } else {
+                            insertIfAvailable(out, KEY_MESSAGE);
+                            insertIfAvailable(out, KEY_NOTIFICATION);
+                            insertIfAvailable(out, KEY_CALL);
+        ''')
+        edit(page, '''            setActionsMode();
+                    updateNotifications(false);
+
+                    actionsView.setOnActionClickListener''', '''            actionsView.leo_search = leo_chatBehind() != null;
+                    setActionsMode();
+                    updateNotifications(false);
+
+                    actionsView.setOnActionClickListener''')
+        edit(page, '''                    case ProfileActionsView.KEY_MORE:
+                                if (otherItem != null) {''', '''                    case ProfileActionsView.KEY_SEARCH: {
+                                final ChatActivity chat = leo_chatBehind();
+                                if (chat != null) {
+                                    finishFragment();
+                                    AndroidUtilities.runOnUIThread(() -> chat.openSearchWithText(null), 350);
+                                }
+                                break;
+                            }
+                            case ProfileActionsView.KEY_MORE:
+                                if (otherItem != null) {''')
+        edit(page, '''    private boolean finishFragmentIfPreviousIsChatActivity() {''', '''    /** This person's chat, when the profile was opened from it. */
+            private ChatActivity leo_chatBehind() {
+                if (userId == 0 || myProfile || parentLayout == null || parentLayout.getFragmentStack() == null) {
+                    return null;
+                }
+                final java.util.List<BaseFragment> stack = parentLayout.getFragmentStack();
+                // while the view is being created the profile is not in the stack yet: the chat is then the last one
+                final int self = stack.indexOf(this);
+                final int index = self >= 0 ? self - 1 : stack.size() - 1;
+                if (index < 0 || !(stack.get(index) instanceof ChatActivity)) {
+                    return null;
+                }
+                final ChatActivity chat = (ChatActivity) stack.get(index);
+                return chat.getChatMode() == 0 && chat.getCurrentUser() != null && chat.getCurrentUser().id == userId ? chat : null;
+            }
+
+            private boolean finishFragmentIfPreviousIsChatActivity() {''')
+        edit(barmenu, '    final boolean isActionMode;\n', '''    final boolean isActionMode;
+            /** A button drawn on a circle of glass of its own, left of the pill of the others. */
+            public View leo_splitItem;
+        ''')
+        edit(bar, '    private BlurredBackgroundDrawable glassMenu;\n', '''    private BlurredBackgroundDrawable glassMenu;
+            private BlurredBackgroundDrawable leo_glassSplit;
+        ''')
+        edit(bar, '        glassMenu = factory.create(this).setColorProvider(buttonsColors).setRadius(dp(23)).setPadding(dp(6));\n',
+             '''        glassMenu = factory.create(this).setColorProvider(buttonsColors).setRadius(dp(23)).setPadding(dp(6));
+                leo_glassSplit = factory.create(this).setColorProvider(buttonsColors).setRadius(dp(23)).setPadding(dp(6));
+        ''')
+        edit(bar, '            glassMenu.setColorProvider(colors);\n', '''            glassMenu.setColorProvider(colors);
+                    leo_glassSplit.setColorProvider(colors);
+        ''')
+        edit(bar, '            glassBack.updateColors();\n            glassMenu.updateColors();\n', '''            glassBack.updateColors();
+                    glassMenu.updateColors();
+                    leo_glassSplit.updateColors();
+        ''')
+        edit(bar, '            glassMenu.updateColors();\n        }\n', '''            glassMenu.updateColors();
+                }
+                if (leo_glassSplit != null) {
+                    leo_glassSplit.updateColors();
+                }
+        ''')
+        edit(bar, '''            if (alpha > 0 && menuPillRect.width() > 0) {
+                        final float radius''', '''            if (alpha > 0 && menuPillRect.width() > 0) {
+                        final float leo_left = menuPillRect.left;
+                        final View leo_split = menu == null ? null : menu.leo_splitItem;
+                        // the circle, a gap of 6dp, then the pill of the other buttons
+                        if (leo_split != null && leo_split.getVisibility() == VISIBLE && menuPillRect.width() >= menuPillRect.height() + dp(50)) {
+                            final float size = menuPillRect.height();
+                            leo_glassSplit.setBounds((int) leo_left - p, (int) menuPillRect.top - p, (int) (leo_left + size) + p, (int) menuPillRect.bottom + p);
+                            leo_glassSplit.setAlpha(getGlassAlphaUnderMenu(pillInOverlay, (int) (255 * alpha * menuPillAlpha)));
+                            leo_glassSplit.draw(canvas);
+                            if (leo_liquid) {
+                                leo_drawLiquid(canvas, leo_left, menuPillRect.top, leo_left + size, menuPillRect.bottom,
+                                        leo_glassSplit.getAlpha() / 255f);
+                            }
+                            menuPillRect.left += size + dp(6);
+                        }
+                        final float radius''')
+        edit(page, '    private boolean leo_editContact;\n', '''    private boolean leo_editContact;
+            private SimpleActionBarMenuItem leo_ratingItem;
+            private final static int leo_rating_item = 9002;
+        ''')
+        edit(page, '''        videoCallItem = menu.addItem(video_call_item, R.drawable.profile_video);''',
+             '''        leo_ratingItem = null;
+                menu.leo_splitItem = null;
+                if (ProfileHelper.useIosProfileStyle() && userId != 0 && !myProfile) {
+                    leo_ratingItem = menu.addItem(leo_rating_item, 0);
+                    leo_ratingItem.setVisibility(View.GONE);
+                    leo_ratingItem.setOnClickListener(this::showStarRatingBottomSheet);
+                    menu.leo_splitItem = leo_ratingItem;
+                }
+                videoCallItem = menu.addItem(video_call_item, R.drawable.profile_video);''')
+        edit(page, '''            onlineTextView.setTranslationY(getOnlineTextViewTranslationYWithOffsets(lastOnlineTextViewY));
+                });
+                ratingView.setOnClickListener(this::showStarRatingBottomSheet);''', '''            onlineTextView.setTranslationY(getOnlineTextViewTranslationYWithOffsets(lastOnlineTextViewY));
+                    leo_syncRating();
+                });
+                ratingView.setOnClickListener(this::showStarRatingBottomSheet);''')
+        edit(page, '''        avatarContainer2.addView(ratingView);
+                }''', '''        if (leo_ratingItem != null) {
+                    leo_ratingItem.addView(ratingView, LayoutHelper.createFrame(32, 32, Gravity.CENTER));
+                    ratingView.setVisibility(true);
+                    leo_syncRating();
+                } else {
+                    avatarContainer2.addView(ratingView);
+                }
+                }''')
+        edit(page, '''            ratingView.setVisibility(!mediaHeaderVisible && isStarRatingVisible1);''',
+             '''            // in the header the button is shown and hidden with the others
+                    ratingView.setVisibility(leo_ratingItem != null || !mediaHeaderVisible && isStarRatingVisible1);''')
+        edit(page, '''                if (ratingView != null) {
+                            // the badge's middle''', '''                if (ratingView != null && leo_ratingItem == null) {
+                            // the badge's middle''')
+        edit(page, '''                if (ratingView != null) {
+                            ratingView.setTranslationX(translationX''', '''                if (ratingView != null && leo_ratingItem == null) {
+                            ratingView.setTranslationX(translationX''')
+        edit(page, 'final float ratingVisibility = ratingView != null ? ratingView.getVisibilityFactor() : 0;',
+             'final float ratingVisibility = ratingView != null && leo_ratingItem == null ? ratingView.getVisibilityFactor() : 0;')
+        edit(page, 'return (ratingView != null) ? dp(22)', 'return (ratingView != null && leo_ratingItem == null) ? dp(22)')
+        edit(page, 'return (ratingView != null) ? dp(3)', 'return (ratingView != null && leo_ratingItem == null) ? dp(3)')
+        edit(page, '''                        if (ratingView != null) {
+                                    cbW2''', '''                        if (ratingView != null && leo_ratingItem == null) {
+                                    cbW2''')
+        edit(page, '''        setHeaderItemShown(leo_editContactItem, profile && leo_editContact, animated);''',
+             '''        setHeaderItemShown(leo_editContactItem, profile && leo_editContact, animated);
+                if (leo_ratingItem != null) {
+                    // room for the gap between its circle and the pill, only when there is a pill beside it
+                    final android.widget.LinearLayout.LayoutParams lp = (android.widget.LinearLayout.LayoutParams) leo_ratingItem.getLayoutParams();
+                    final int right = editItemVisible || leo_editContact ? dp(9) : -dp(5);
+                    if (lp.rightMargin != right) {
+                        lp.rightMargin = right;
+                        leo_ratingItem.requestLayout();
+                    }
+                    setHeaderItemShown(leo_ratingItem, profile && ratingView != null && ratingView.getVisibilityFactor() > 0, animated);
+                }''')
+        edit(page, '''    /** The color of the status by its kind''', '''    private void leo_syncRating() {
+                if (leo_ratingItem != null && ratingView != null && leo_ratingItem.isItemShown() != ratingView.getVisibilityFactor() > 0) {
+                    updateHeaderItems(true);
+                }
+            }
+
+            /** The color of the status by its kind''')
+        if 'import org.telegram.ui.ActionBar.SimpleActionBarMenuItem;' not in open(page, encoding='utf-8').read():
+            edit(page, 'import org.telegram.ui.Components.ProfileActionsView;\n',
+                 'import org.telegram.ui.ActionBar.SimpleActionBarMenuItem;\nimport org.telegram.ui.Components.ProfileActionsView;\n')
+        print('profile fixes applied')
+        PY
+        python3 "$RUNNER_TEMP/b_fix.py"
+    - name: Design part four
+      working-directory: worktree
+      run: |
+        cat > "$RUNNER_TEMP/b_four.py" <<'PY'
+        exec(open(__import__('os').environ['RUNNER_TEMP'] + '/edit.py').read())
+        import re, sys, os
+        import re, sys
+        base = 'TMessagesProj/src/main/java/org/telegram/ui/'
+        page = base + 'ProfileActivity.java'
+        music = base + 'Components/ProfileMusicView.java'
+        gifts = base + 'Stars/ProfileGiftsView.java'
+        drawable = base + 'Components/blur3/drawable/BlurredBackgroundDrawable.java'
+        def edit(path, old, new, count=1):
+            text = open(path, encoding='utf-8').read()
+            found = text.count(old)
+            if found != count:
+                sys.exit(f'::error::{path}: expected {count} of {old.strip()[:70]!r}, found {found}')
+            open(path, 'w', encoding='utf-8').write(text.replace(old, new))
+        def sub(path, pattern, new):
+            text = open(path, encoding='utf-8').read()
+            text, n = re.subn(pattern, lambda m: new, text, flags=re.S)
+            if n != 1:
+                sys.exit(f'::error::{path}: pattern {pattern[:60]!r} found {n}')
+            open(path, 'w', encoding='utf-8').write(text)
+        edit(music, 'canvas.drawRoundRect(rect, radius, radius, leo_glow);\n', '\n')
+        edit(drawable, 'canvas.drawRoundRect(leo_rect, radius, radius, leo_glow);\n',
+             'if (leo_rect.width() < leo_rect.height() * 1.6f) canvas.drawRoundRect(leo_rect, radius, radius, leo_glow);\n')
+        edit(page, 'nameTextView.setPivotY(AndroidUtilities.lerp(0, nameTextView.getMeasuredHeight(), value));',
+             'nameTextView.setPivotY(ProfileHelper.useIosProfileStyle() ? 0 : AndroidUtilities.lerp(0, nameTextView.getMeasuredHeight(), value));')
+        edit(page, 'nameTextView.setPivotY(nameTextView.getMeasuredHeight());',
+             'nameTextView.setPivotY(ProfileHelper.useIosProfileStyle() ? 0 : nameTextView.getMeasuredHeight());', 2)
+        print('four changes applied')
+        PY
+        python3 "$RUNNER_TEMP/b_four.py"
+    - name: Design part header
+      working-directory: worktree
+      run: |
+        cat > "$RUNNER_TEMP/b_header.py" <<'PY'
+        exec(open(__import__('os').environ['RUNNER_TEMP'] + '/edit.py').read())
+        import re, sys, os
+        import sys
+        base = 'TMessagesProj/src/main/java/org/telegram/ui/'
+        page = base + 'ProfileActivity.java'
+        actions = base + 'Components/ProfileActionsView.java'
+        item = base + 'ActionBar/ActionBarMenuItem.java'
+        simple = base + 'ActionBar/SimpleActionBarMenuItem.java'
+        def edit(path, old, new):
+            text = open(path, encoding='utf-8').read()
+            found = text.count(old)
+            if found != 1:
+                sys.exit(f'::error::{path}: expected 1 of {old.strip()[:70]!r}, found {found}')
+            open(path, 'w', encoding='utf-8').write(text.replace(old, new))
+        edit(actions, 'if (inu_iosStyle) {\n            out.add(getOrCreate(KEY_MORE));',
+             'if (inu_iosStyle && (mode == MODE_USER || mode == MODE_BOT)) {\n            out.add(getOrCreate(KEY_MORE));')
+        edit(page, '''        if (imageUpdater != null) {
+                    otherItem.addSubItem(set_as_main,''', '''        if (leo_more && chatId != 0 && editItem != null && !isTopic) {
+                    final TLRPC.Chat leo_chat = getMessagesController().getChat(chatId);
+                    if (leo_chat != null) {
+                        final boolean canEdit = ChatObject.hasAdminRights(leo_chat)
+                                || !ChatObject.isNotInChat(leo_chat) && ChatObject.canChangeChatInfo(leo_chat);
+                        editItemVisible = true;
+                        editItem.setIcon(canEdit ? R.drawable.group_edit_profile : R.drawable.msg_info);
+                        editItem.setContentDescription(LocaleController.getString(canEdit ? R.string.Edit : R.string.Info));
+                    }
+                }
+
+                if (imageUpdater != null) {
+                    otherItem.addSubItem(set_as_main,''')
+        print('group and channel header applied')
+        PY
+        python3 "$RUNNER_TEMP/b_header.py"
+    - name: Design part card
+      working-directory: worktree
+      run: |
+        cat > "$RUNNER_TEMP/b_card.py" <<'PY'
+        exec(open(__import__('os').environ['RUNNER_TEMP'] + '/edit.py').read())
+        import re, sys, os
+        import sys
+        cell = 'TMessagesProj/src/main/java/org/telegram/ui/Cells/TextDetailCell.java'
+        old = 'canvas.drawRect(dp(18), 0, row.getWidth() - dp(18), Math.max(1, dp(0.66f)), leo_line);'
+        text = open(cell, encoding='utf-8').read()
+        if text.count(old) != 1:
+            sys.exit('::error::info card divider line not found')
+        open(cell, 'w', encoding='utf-8').write(text.replace(old, 'canvas.drawRect(dp(18), 0, row.getWidth() - dp(18), 1, leo_line);'))
+        print('divider lines are 1 pixel')
+        PY
+        python3 "$RUNNER_TEMP/b_card.py"
+    - name: Save app source files
+      uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+      with:
+        name: app-source
+        path: |
+          worktree/TMessagesProj/src/main/java/org/telegram/ui/ProfileActivity.java
+          worktree/TMessagesProj/src/main/java/org/telegram/ui/ChatActivity.java
+          worktree/TMessagesProj/src/main/java/org/telegram/ui/Components/Profile*.java
+          worktree/TMessagesProj/src/main/java/org/telegram/ui/ActionBar/*ActionBar*.java
+          worktree/TMessagesProj/src/main/java/org/telegram/ui/Stars/Profile*.java
+          worktree/TMessagesProj/src/main/java/org/telegram/ui/Components/blur3/drawable/BlurredBackgroundDrawable.java
+        if-no-files-found: warn
+        retention-days: 3
+    - name: Compute build info
+      id: info
+      env:
+        INU_DAY_STATE: ${{ vars.INU_DAY_STATE || '' }}
+        INU_TRACK_STATE: ${{ vars.INU_TRACK_STATE || '' }}
+        PRERELEASE: ${{ (inputs.prerelease == true || inputs.prerelease == 'true') && 'true' || 'false' }}
+      run: cargo entiny release-version
+    - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c
+      with:
+        cache-cleanup: always
+    - name: Cache Android NDK & CMake
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      with:
+        path: |
+          ${{ env.ANDROID_HOME }}/ndk/27.2.12479018
+          ${{ env.ANDROID_HOME }}/cmake/3.31.6
+        key: android-ndk-cmake-27.2.12479018-3.31.6
+    - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+      with:
+        packages: platforms;android-36 build-tools;36.0.0 cmake;3.31.6 ndk;27.2.12479018
+    - name: Tune Gradle
+      run: |
+        echo 'org.gradle.caching=true'                                              >> ~/.gradle/gradle.properties
+        echo 'org.gradle.parallel=true'                                             >> ~/.gradle/gradle.properties
+        echo 'org.gradle.jvmargs=-Xmx8192m -Dfile.encoding=UTF-8 -XX:+UseParallelGC' >> ~/.gradle/gradle.properties
+        echo 'android.native.buildOutput=verbose'                                   >> ~/.gradle/gradle.properties
+    - name: Install wallet engine Rust targets
+      working-directory: worktree/TMessagesProj/jni/gram-wallet
+      run: rustup target add aarch64-linux-android armv7-linux-androideabi
+    - name: Reset ccache stats
+      run: ccache -z
+    - name: Build the app
+      working-directory: worktree
+      env:
+        COMMIT_ID: ${{ github.sha }}
+        INU_BUILD: ${{ steps.info.outputs.ver-code }}
+        INU_BUILD_TYPE: release
+        ABI_FILTERS: arm64-v8a
+        SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
+        PW: ${{ secrets.SIGNING_PASSWORD }}
+      run: |
+        set -euo pipefail
+        export RELEASE_KEYSTORE_PATH="$RUNNER_TEMP/test.keystore"
+        [ -n "$SIGNING_KEY" ] && [ -n "$PW" ] || { echo "::error::Signing secrets missing"; exit 1; }
+        echo "$SIGNING_KEY" | tr -d '[:space:]' | base64 -d > "$RELEASE_KEYSTORE_PATH"
+        ./gradlew --no-daemon :TMessagesProj_App:assembleRelease \
+          -Pinu.external.engines=true -Pinu.engine.hostBuild="$COMMIT_ID" \
+          -Pinu.engine.publicKey="$(cat ../src/engine/public-key.spki)" \
+          -PRELEASE_STORE_PASSWORD="$PW" -PRELEASE_KEY_PASSWORD="$PW" -PRELEASE_KEY_ALIAS=leogram
+        mkdir -p "$GITHUB_WORKSPACE/out"
+        cp TMessagesProj_App/build/outputs/apk/release/app.apk "$GITHUB_WORKSPACE/out/Leogram.apk"
+    - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+      with:
+        name: Leogram-new
+        path: out/Leogram.apk
+        if-no-files-found: error
+        retention-days: 1
